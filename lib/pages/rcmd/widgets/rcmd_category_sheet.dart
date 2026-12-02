@@ -5,6 +5,7 @@ import 'package:PiliPlus/pages/rcmd/category_controller.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 从底部弹出全部分类选择框。
