@@ -495,7 +495,7 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.mergeDanmaku, defaultValue: true);
 
   static bool get showHotRcmd =>
-      _setting.get(SettingBoxKey.showHotRcmd, defaultValue: true);
+      _setting.get(SettingBoxKey.showHotRcmd, defaultValue: false);
 
   static String get audioNormalization =>
       _setting.get(SettingBoxKey.audioNormalization, defaultValue: '0');

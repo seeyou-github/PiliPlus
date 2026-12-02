@@ -109,14 +109,6 @@ List<SettingsModel> get extraSettings => [
     onTap: _showRefreshDialog,
   ),
   const SwitchModel(
-    title: '显示热门推荐',
-    subtitle: '热门页面显示每周必看等推荐内容入口',
-    leading: Icon(Icons.local_fire_department_outlined),
-    setKey: SettingBoxKey.showHotRcmd,
-    defaultVal: true,
-    needReboot: true,
-  ),
-  const SwitchModel(
     title: '搜索建议',
     leading: Icon(Icons.search),
     setKey: SettingBoxKey.searchSuggestion,

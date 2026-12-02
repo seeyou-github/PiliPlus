@@ -10,8 +10,20 @@ class ZoneTabUtils {
   /// 分区编辑页的存储键
   static const String storageKey = SettingBoxKey.zoneTabSort;
 
+  /// 旧配置兼容标记：标记后不再自动补入新增的内置榜单
+  static const String migratedKey = SettingBoxKey.zoneTabSortMigrated;
+
+  static bool get popularTypesMigrated =>
+      GStorage.setting.get(migratedKey, defaultValue: false) == true;
+
   /// 全部分区
   static List<RankType> get allTypes => RankType.values;
+
+  /// 默认开启的内置榜单（周榜、必刷）
+  static const List<RankType> popularTypes = [
+    RankType.popularSeries,
+    RankType.popularPrecious,
+  ];
 
   /// 默认勾选并显示的分区及顺序（无用户配置时生效）
   static const List<RankType> defaultTypes = [
@@ -23,6 +35,8 @@ class ZoneTabUtils {
     RankType.sports,
     RankType.kichiku,
     RankType.dance,
+    RankType.popularSeries,
+    RankType.popularPrecious,
   ];
 
   /// 分区编辑页的默认列表：勾选分区在前，其余分区保持枚举顺序
@@ -43,7 +57,17 @@ class ZoneTabUtils {
           if (!list.contains(type)) list.add(type);
         }
       }
-      if (list.isNotEmpty) return list;
+      if (list.isNotEmpty) {
+        if (popularTypesMigrated) return list;
+        // 兼容旧配置：内置榜单默认开启，并插入舞蹈之后
+        final danceIndex = list.indexOf(RankType.dance);
+        var insertIndex = danceIndex == -1 ? list.length : danceIndex + 1;
+        for (final type in popularTypes) {
+          if (list.contains(type)) continue;
+          list.insert(insertIndex++, type);
+        }
+        return list;
+      }
     }
     return defaultTypes;
   }

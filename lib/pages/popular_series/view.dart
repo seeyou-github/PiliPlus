@@ -25,8 +25,7 @@ class PopularSeriesPage extends StatefulWidget {
   State<PopularSeriesPage> createState() => _PopularSeriesPageState();
 }
 
-class _PopularSeriesPageState extends State<PopularSeriesPage>
-    with VideoCardVCompactGridMixin {
+class _PopularSeriesPageState extends State<PopularSeriesPage> {
   final _controller = Get.put(PopularSeriesController());
 
   @override
@@ -41,23 +40,47 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
           return const Text('每周必看');
         }),
       ),
-      body: refreshIndicator(
-        onRefresh: _controller.onRefresh,
-        child: CustomScrollView(
-          physics: ReloadScrollPhysics(controller: _controller),
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.only(
-                left: Style.safeSpace,
-                top: Style.cardSpace,
-                right: Style.safeSpace,
-              ),
-              sliver: ViewSliverSafeArea(
-                sliver: Obx(() => _buildBody(_controller.loadingState.value)),
-              ),
+      body: PopularSeriesContent(controller: _controller),
+    );
+  }
+}
+
+/// 每周必看内容区，供独立页面与热榜tab复用
+class PopularSeriesContent extends StatefulWidget {
+  const PopularSeriesContent({super.key, required this.controller});
+
+  final PopularSeriesController controller;
+
+  @override
+  State<PopularSeriesContent> createState() => _PopularSeriesContentState();
+}
+
+class _PopularSeriesContentState extends State<PopularSeriesContent>
+    with AutomaticKeepAliveClientMixin, VideoCardVCompactGridMixin {
+  PopularSeriesController get _controller => widget.controller;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return refreshIndicator(
+      onRefresh: _controller.onRefresh,
+      child: CustomScrollView(
+        physics: ReloadScrollPhysics(controller: _controller),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.only(
+              left: Style.safeSpace,
+              top: Style.cardSpace,
+              right: Style.safeSpace,
             ),
-          ],
-        ),
+            sliver: ViewSliverSafeArea(
+              sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -100,18 +123,12 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         }
         if (_controller.config.value case final config?) {
           sliver = SliverMainAxisGroup(
-            slivers: [
-              _buildSeriesList(config),
-              sliver,
-            ],
+            slivers: [_buildSeriesList(config), sliver],
           );
         }
         return sliver;
       case Error(:final errMsg):
-        return HttpError(
-          errMsg: errMsg,
-          onReload: _controller.onReload,
-        );
+        return HttpError(errMsg: errMsg, onReload: _controller.onReload);
     }
   }
 
@@ -204,19 +221,13 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         spacing: 16,
         children: [
           child,
-          Text(
-            reminder,
-            style: TextStyle(color: colorScheme.outline),
-          ),
+          Text(reminder, style: TextStyle(color: colorScheme.outline)),
         ],
       );
     }
     return SliverFloatingHeaderWidget(
       backgroundColor: colorScheme.surface,
-      child: Padding(
-        padding: const .only(left: 14, bottom: 7),
-        child: child,
-      ),
+      child: Padding(padding: const .only(left: 14, bottom: 7), child: child),
     );
   }
 }

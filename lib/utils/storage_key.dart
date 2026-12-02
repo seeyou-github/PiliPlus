@@ -264,7 +264,8 @@ abstract final class SettingBoxKey {
       saveReply = 'saveReply',
       appFont = 'appFont',
       foldDepth = 'foldDepth',
-      zoneTabSort = 'zoneTabSort';
+      zoneTabSort = 'zoneTabSort',
+      zoneTabSortMigrated = 'zoneTabSortMigrated';
 }
 
 abstract final class LocalCacheKey {

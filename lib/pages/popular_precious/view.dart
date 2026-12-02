@@ -19,31 +19,54 @@ class PopularPreciousPage extends StatefulWidget {
   State<PopularPreciousPage> createState() => _PopularPreciousPageState();
 }
 
-class _PopularPreciousPageState extends State<PopularPreciousPage>
-    with VideoCardVCompactGridMixin {
+class _PopularPreciousPageState extends State<PopularPreciousPage> {
   final _controller = Get.put(PopularPreciousController());
 
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
       appBar: AppBar(title: const Text('入站必刷')),
-      body: refreshIndicator(
-        onRefresh: _controller.onRefresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.only(
-                left: Style.safeSpace,
-                top: Style.cardSpace,
-                right: Style.safeSpace,
-              ),
-              sliver: ViewSliverSafeArea(
-                sliver: Obx(() => _buildBody(_controller.loadingState.value)),
-              ),
+      body: PopularPreciousContent(controller: _controller),
+    );
+  }
+}
+
+/// 入站必刷内容区，供独立页面与热榜tab复用
+class PopularPreciousContent extends StatefulWidget {
+  const PopularPreciousContent({super.key, required this.controller});
+
+  final PopularPreciousController controller;
+
+  @override
+  State<PopularPreciousContent> createState() => _PopularPreciousContentState();
+}
+
+class _PopularPreciousContentState extends State<PopularPreciousContent>
+    with AutomaticKeepAliveClientMixin, VideoCardVCompactGridMixin {
+  PopularPreciousController get _controller => widget.controller;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return refreshIndicator(
+      onRefresh: _controller.onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.only(
+              left: Style.safeSpace,
+              top: Style.cardSpace,
+              right: Style.safeSpace,
             ),
-          ],
-        ),
+            sliver: ViewSliverSafeArea(
+              sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -79,10 +102,7 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
           },
         );
       case Error(:final errMsg):
-        return HttpError(
-          errMsg: errMsg,
-          onReload: _controller.onReload,
-        );
+        return HttpError(errMsg: errMsg, onReload: _controller.onReload);
     }
   }
 }

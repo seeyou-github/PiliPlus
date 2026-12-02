@@ -17,7 +17,7 @@ enum HomeTabType implements EnumWithLabel {
   live('直播'),
   rcmd('推荐'),
   hot('热门'),
-  rank('分区'),
+  rank('排行'),
   bangumi('番剧'),
   cinema('影视'),
   ;

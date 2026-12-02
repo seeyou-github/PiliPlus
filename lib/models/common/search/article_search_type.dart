@@ -12,7 +12,7 @@ enum ArticleOrderType {
 }
 
 enum ArticleZoneType {
-  all('全部分区', 0),
+  all('全部热榜', 0),
   douga('动画', 2),
   game('游戏', 1),
   cinephile('影视', 28),

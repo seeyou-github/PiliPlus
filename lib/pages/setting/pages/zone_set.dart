@@ -8,7 +8,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 分区编辑页：隐藏指定分区、拖动排序
+/// 热榜编辑页：隐藏指定热榜、拖动排序
 /// 参考 BarSetPage 布局，独立实现以避免与其后续改动冲突
 class ZoneSetPage extends StatefulWidget {
   const ZoneSetPage({super.key});
@@ -55,6 +55,18 @@ class _ZoneSetPageState extends State<ZoneSetPage> with ReorderMixin {
         final indexB = cacheIndex[b.first.index] ?? cacheIndex.length;
         return indexA.compareTo(indexB);
       });
+      if (!ZoneTabUtils.popularTypesMigrated) {
+        // 旧配置：内置榜单默认勾选，并放在舞蹈下方
+        final danceIndex = list.indexWhere((e) => e.first == RankType.dance);
+        var insertIndex = danceIndex == -1 ? list.length : danceIndex + 1;
+        for (final type in ZoneTabUtils.popularTypes) {
+          final index = list.indexWhere((e) => e.first == type);
+          if (index == -1) continue;
+          final item = list.removeAt(index);
+          item.second = true;
+          list.insert(insertIndex++, item);
+        }
+      }
     }
   }
 
@@ -68,19 +80,21 @@ class _ZoneSetPageState extends State<ZoneSetPage> with ReorderMixin {
   void saveEdit() {
     final selected = list.where((e) => e.second).map((e) => e.first).toList();
     if (selected.isEmpty) {
-      SmartDialog.showToast('请至少保留一个分区');
+      SmartDialog.showToast('请至少保留一个热榜');
       return;
     }
     GStorage.setting.put(
       ZoneTabUtils.storageKey,
       ZoneTabUtils.toIndexList(selected),
     );
+    GStorage.setting.put(ZoneTabUtils.migratedKey, true);
     SmartDialog.showToast('保存成功，下次启动时生效');
   }
 
   void onReset() {
     Get.back();
     GStorage.setting.delete(ZoneTabUtils.storageKey);
+    GStorage.setting.delete(ZoneTabUtils.migratedKey);
     SmartDialog.showToast('重置成功，下次启动时生效');
   }
 
@@ -93,7 +107,7 @@ class _ZoneSetPageState extends State<ZoneSetPage> with ReorderMixin {
   Widget build(BuildContext context) {
     return SimpleScaffold(
       appBar: AppBar(
-        title: const Text('分区编辑'),
+        title: const Text('热榜编辑'),
         actions: [
           TextButton(onPressed: onReset, child: const Text('重置')),
           TextButton(onPressed: saveEdit, child: const Text('保存')),

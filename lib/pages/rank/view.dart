@@ -1,4 +1,9 @@
 import 'package:PiliPlus/common/widgets/flutter/vertical_tabs.dart';
+import 'package:PiliPlus/models/common/rank_type.dart';
+import 'package:PiliPlus/pages/popular_precious/view.dart'
+    show PopularPreciousContent;
+import 'package:PiliPlus/pages/popular_series/view.dart'
+    show PopularSeriesContent;
 import 'package:PiliPlus/pages/rank/controller.dart';
 import 'package:PiliPlus/pages/rank/zone/view.dart';
 import 'package:get/get.dart';
@@ -31,10 +36,15 @@ class _RankPageState extends State<RankPage>
             controller: _rankController.tabController,
             children: _rankController.types
                 .map(
-                  (item) => ZonePage(
-                    rid: item.rid,
-                    seasonType: item.seasonType,
-                  ),
+                  (item) => switch (item) {
+                    RankType.popularSeries => PopularSeriesContent(
+                      controller: _rankController.seriesController,
+                    ),
+                    RankType.popularPrecious => PopularPreciousContent(
+                      controller: _rankController.preciousController,
+                    ),
+                    _ => ZonePage(rid: item.rid, seasonType: item.seasonType),
+                  },
                 )
                 .toList(),
           ),
