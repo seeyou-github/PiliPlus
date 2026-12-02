@@ -23,6 +23,9 @@ const _syncFileVersion = 1;
 /// 墓碑保留时长：超过后不再参与合并，避免文件无限增长
 const _tombstoneTtlMs = 180 * 24 * 60 * 60 * 1000;
 
+/// 首页推荐分类在同步文件中的固定记录键（分类整体作为一条记录同步）
+const _rcmdCatsKey = 'homeRcmdCats';
+
 /// WebDAV 跨设备同步
 ///
 /// 同步本地关注 / 本地收藏 / 本地黑名单到 `<WebDAV 地址>/PiliPlus/Sync_Piliplus.json`，
@@ -63,7 +66,9 @@ abstract final class WebDavAutoSync {
     _subs.add(
       GStorage.localCache.watch().listen((event) {
         final key = event.key;
-        if (key == LocalCacheKey.blackMids || key == LocalCacheKey.blackNames) {
+        if (key == LocalCacheKey.blackMids ||
+            key == LocalCacheKey.blackNames ||
+            key == LocalCacheKey.rcmdCategories) {
           schedule();
         }
       }),
@@ -272,15 +277,20 @@ class _SyncState {
     Map<String, _Record>? favs,
     Map<String, _Record>? blackMids,
     Map<String, _Record>? blackNames,
+    Map<String, _Record>? cats,
   }) : follows = follows ?? {},
        favs = favs ?? {},
        blackMids = blackMids ?? {},
-       blackNames = blackNames ?? {};
+       blackNames = blackNames ?? {},
+       cats = cats ?? {};
 
   final Map<String, _Record> follows;
   final Map<String, _Record> favs;
   final Map<String, _Record> blackMids;
   final Map<String, _Record> blackNames;
+
+  /// 首页推荐分类（全部分类缓存 + 固定分类），固定单条记录
+  final Map<String, _Record> cats;
 
   static _SyncState? load() {
     final raw = GStorage.localCache.get(LocalCacheKey.webdavSyncState);
@@ -306,6 +316,7 @@ class _SyncState {
       favs: _decodeMap(json['favs']),
       blackMids: _decodeMap(json['blackMids']),
       blackNames: _decodeMap(json['blackNames']),
+      cats: _decodeMap(json['cats']),
     );
   }
 
@@ -406,6 +417,30 @@ class _SyncState {
     }
     _carryTombstones(state.blackNames, baseline?.blackNames, names, now);
 
+    // 首页推荐分类：整体作为一条记录，按内容中的 updatedAt 判定新旧
+    final catsRaw = GStorage.localCache.get(LocalCacheKey.rcmdCategories);
+    if (catsRaw is String && catsRaw.isNotEmpty) {
+      var catsUpdatedAt = 0;
+      try {
+        final decoded = jsonDecode(catsRaw);
+        if (decoded is Map) {
+          catsUpdatedAt = (decoded['updatedAt'] as num?)?.toInt() ?? 0;
+        }
+      } catch (_) {
+        catsUpdatedAt = 0;
+      }
+      final data = <String, dynamic>{'raw': catsRaw};
+      final base = baseline?.cats[_rcmdCatsKey];
+      if (base != null && !base.deleted && mapEquals(base.data, data)) {
+        state.cats[_rcmdCatsKey] = base;
+      } else {
+        state.cats[_rcmdCatsKey] = _Record(
+          updatedAt: catsUpdatedAt > 0 ? catsUpdatedAt : (restoreBasis ?? now),
+          data: data,
+        );
+      }
+    }
+
     return state;
   }
 
@@ -432,6 +467,7 @@ class _SyncState {
       favs: _mergeMap(local.favs, remote.favs),
       blackMids: _mergeMap(local.blackMids, remote.blackMids),
       blackNames: _mergeMap(local.blackNames, remote.blackNames),
+      cats: _mergeMap(local.cats, remote.cats),
     );
   }
 
@@ -454,6 +490,7 @@ class _SyncState {
     _pruneMap(favs, cutoff);
     _pruneMap(blackMids, cutoff);
     _pruneMap(blackNames, cutoff);
+    _pruneMap(cats, cutoff);
   }
 
   static void _pruneMap(Map<String, _Record> map, int cutoff) {
@@ -464,7 +501,8 @@ class _SyncState {
       _sameMap(follows, other.follows) &&
       _sameMap(favs, other.favs) &&
       _sameMap(blackMids, other.blackMids) &&
-      _sameMap(blackNames, other.blackNames);
+      _sameMap(blackNames, other.blackNames) &&
+      _sameMap(cats, other.cats);
 
   static bool _sameMap(Map<String, _Record> a, Map<String, _Record> b) {
     if (a.length != b.length) return false;
@@ -527,6 +565,18 @@ class _SyncState {
     if (!listEquals(names, LocalBlacklist.names)) {
       LocalBlacklist.setNames(names);
     }
+
+    // 首页推荐分类：云端较新则写回本地
+    final catRecord = cats[_rcmdCatsKey];
+    if (catRecord != null && !catRecord.deleted) {
+      final raw = catRecord.data?['raw'];
+      if (raw is String && raw.isNotEmpty) {
+        final current = GStorage.localCache.get(LocalCacheKey.rcmdCategories);
+        if (current != raw) {
+          GStorage.localCache.put(LocalCacheKey.rcmdCategories, raw);
+        }
+      }
+    }
   }
 
   String _encodeString() => jsonEncode({
@@ -536,6 +586,7 @@ class _SyncState {
     'favs': _encodeMap(favs),
     'blackMids': _encodeMap(blackMids),
     'blackNames': _encodeMap(blackNames),
+    'cats': _encodeMap(cats),
   });
 
   static Map<String, dynamic> _encodeMap(Map<String, _Record> map) => {

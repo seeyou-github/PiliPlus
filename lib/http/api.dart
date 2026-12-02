@@ -7,6 +7,10 @@ abstract final class Api {
   static const String recommendListWeb =
       '/x/web-interface/wbi/index/top/feed/rcmd';
 
+  // 首页推荐页分区（v2 分区）推荐视频
+  static const String regionFeedRcmd =
+      '/x/web-interface/region/feed/rcmd';
+
   // APP端不感兴趣、取消不感兴趣
   static const String feedDislike = '${HttpString.appBaseUrl}/x/feed/dislike';
   static const String feedDislikeCancel =

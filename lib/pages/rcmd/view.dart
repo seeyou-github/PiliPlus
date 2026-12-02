@@ -6,7 +6,9 @@ import 'package:PiliPlus/common/widgets/video_card/video_card_v_compact.dart'
     show VideoCardVCompactGridMixin;
 import 'package:PiliPlus/common/widgets/video_card/video_card_v_compact_rcmd.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/pages/rcmd/category_controller.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
+import 'package:PiliPlus/pages/rcmd/widgets/rcmd_category_bar.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
@@ -21,35 +23,53 @@ class RcmdPage extends StatefulWidget {
 
 class _RcmdPageState extends State<RcmdPage>
     with AutomaticKeepAliveClientMixin, VideoCardVCompactGridMixin {
-  final controller = Get.put(RcmdController());
+  // 分类栏状态须先于 RcmdController 创建，后者在 onInit 中依赖它
+  final _categoryController = Get.putOrFind(RcmdCategoryController.new);
+  final controller = Get.putOrFind(RcmdController.new);
 
   @override
   bool get wantKeepAlive => true;
 
   @override
+  void initState() {
+    super.initState();
+    _categoryController.loadLocal();
+  }
+
+  @override
   Widget build(BuildContext context) {
     super.build(context);
     final colorScheme = ColorScheme.of(context);
-    final child = Container(
-      clipBehavior: .hardEdge,
-      margin: const .symmetric(horizontal: Style.safeSpace),
-      decoration: const BoxDecoration(borderRadius: Style.mdRadius),
-      child: refreshIndicator(
-        key: controller.refreshKey,
-        onRefresh: controller.onRefresh,
-        child: CustomScrollView(
-          controller: controller.scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: const .only(top: Style.cardSpace, bottom: 100),
-              sliver: Obx(
-                () => _buildBody(colorScheme, controller.loadingState.value),
+    final child = Column(
+      children: [
+        const RcmdCategoryBar(),
+        Expanded(
+          child: Container(
+            clipBehavior: .hardEdge,
+            margin: const .symmetric(horizontal: Style.safeSpace),
+            decoration: const BoxDecoration(borderRadius: Style.mdRadius),
+            child: refreshIndicator(
+              key: controller.refreshKey,
+              onRefresh: controller.onRefresh,
+              child: CustomScrollView(
+                controller: controller.scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: const .only(top: Style.cardSpace, bottom: 100),
+                    sliver: Obx(
+                      () => _buildBody(
+                        colorScheme,
+                        controller.loadingState.value,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
     if (PlatformUtils.isDesktop && Pref.showRefreshFAB) {
       return ScaffoldLayout(

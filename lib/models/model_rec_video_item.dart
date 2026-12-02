@@ -34,6 +34,28 @@ class RcmdVideoItemModel extends BaseRcmdVideoItemModel {
     rcmdReason = json["rcmd_reason"]?['content'];
   }
 
+  /// 分区推荐接口 `/x/web-interface/region/feed/rcmd` 的 archives 结构。
+  /// 注意该接口用 `cover` / `author`，而普通视频列表用 `pic` / `owner`。
+  RcmdVideoItemModel.fromRegionJson(Map<String, dynamic> json) {
+    aid = json['aid'];
+    bvid = json['bvid'];
+    cid = json['cid'];
+    goto = 'av';
+    cover = json['cover'] ?? json['pic'];
+    title = json['title'];
+    duration = json['duration'];
+    pubdate = json['pubdate'];
+    final ownerJson = json['author'] ?? json['owner'];
+    owner = ownerJson is Map
+        ? Owner.fromJson(Map<String, dynamic>.from(ownerJson))
+        : Owner();
+    final statJson = json['stat'];
+    stat = statJson is Map
+        ? Stat.fromJson(Map<String, dynamic>.from(statJson))
+        : Stat.fromJson(const <String, dynamic>{});
+    isUpowerExclusive = UpowerExclusive.fromJson(json);
+  }
+
   // @override
   // String? get desc => null;
 }

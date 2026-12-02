@@ -275,6 +275,8 @@ abstract final class LocalCacheKey {
       mixinKey = 'mixinKey',
       timeStamp = 'timeStamp',
       blackNames = 'blackNames',
+      // 首页推荐页分类缓存（全部分类 + 固定分类），参与跨设备同步
+      rcmdCategories = 'rcmdCategories',
       webdavSyncState = 'webdavSyncState';
 }
 
