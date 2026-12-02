@@ -27,7 +27,7 @@ class LiveCategoryController extends GetxController {
   /// 当前选中的分类；null 表示「推荐」
   final Rx<LiveCategory?> selected = Rx<LiveCategory?>(null);
 
-  /// 是否处于「人气」分类（全部直播按人气排序）
+  /// 是否处于「人气」分类（对应 area_entrance 中 area_v2_id / parent_id 均为 0 的项）
   final RxBool popularity = false.obs;
 
   bool _loaded = false;

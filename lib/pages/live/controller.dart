@@ -83,13 +83,15 @@ class LiveController extends CommonListController
 
   @override
   Future<LoadingState> customGetData() {
-    // 「人气」：全部直播按人气排序
+    // 「人气」：沿用改版前的接口调用方式。
+    // 旧版分类栏来自 liveFeedIndex 的 area_entrance_v3，
+    // 其中「人气」一项的 area_v2_id / area_v2_parent_id 均为 0，
+    // 走 liveSecondList 且不传 sort_type。
     if (categoryCtr.popularity.value) {
       return LiveHttp.liveSecondList(
         pn: page,
         areaId: 0,
         parentAreaId: 0,
-        sortType: 'online',
       );
     }
     final category = categoryCtr.selected.value;
