@@ -8,7 +8,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 热榜编辑页：隐藏指定热榜、拖动排序
+/// 排行编辑页：隐藏指定排行、拖动排序
 /// 参考 BarSetPage 布局，独立实现以避免与其后续改动冲突
 class ZoneSetPage extends StatefulWidget {
   const ZoneSetPage({super.key});
@@ -80,7 +80,7 @@ class _ZoneSetPageState extends State<ZoneSetPage> with ReorderMixin {
   void saveEdit() {
     final selected = list.where((e) => e.second).map((e) => e.first).toList();
     if (selected.isEmpty) {
-      SmartDialog.showToast('请至少保留一个热榜');
+      SmartDialog.showToast('请至少保留一个排行');
       return;
     }
     GStorage.setting.put(
@@ -107,7 +107,7 @@ class _ZoneSetPageState extends State<ZoneSetPage> with ReorderMixin {
   Widget build(BuildContext context) {
     return SimpleScaffold(
       appBar: AppBar(
-        title: const Text('热榜编辑'),
+        title: const Text('排行编辑'),
         actions: [
           TextButton(onPressed: onReset, child: const Text('重置')),
           TextButton(onPressed: saveEdit, child: const Text('保存')),

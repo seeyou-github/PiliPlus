@@ -20,7 +20,7 @@ enum RankType {
   movie('电影', seasonType: 2),
   tv('剧集', seasonType: 5),
   variety('综艺', seasonType: 7),
-  // 新增内置榜单追加在末尾，避免已有「隐藏指定热榜」配置中的索引错位
+  // 新增内置榜单追加在末尾，避免已有「隐藏指定排行」配置中的索引错位
   popularSeries('周榜'),
   popularPrecious('必刷');
 

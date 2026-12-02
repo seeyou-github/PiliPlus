@@ -31,7 +31,7 @@ class _PopularPreciousPageState extends State<PopularPreciousPage> {
   }
 }
 
-/// 入站必刷内容区，供独立页面与热榜tab复用
+/// 入站必刷内容区，供独立页面与排行tab复用
 class PopularPreciousContent extends StatefulWidget {
   const PopularPreciousContent({super.key, required this.controller});
 

@@ -45,7 +45,7 @@ class _PopularSeriesPageState extends State<PopularSeriesPage> {
   }
 }
 
-/// 每周必看内容区，供独立页面与热榜tab复用
+/// 每周必看内容区，供独立页面与排行tab复用
 class PopularSeriesContent extends StatefulWidget {
   const PopularSeriesContent({super.key, required this.controller});
 

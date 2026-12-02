@@ -17,7 +17,7 @@ class RankController extends GetxController
   RxInt tabIndex = 0.obs;
   late TabController tabController;
 
-  /// 当前显示的热榜（受「隐藏指定热榜」配置影响，未配置时使用默认列表及顺序）
+  /// 当前显示的排行（受「隐藏指定排行」配置影响，未配置时使用默认列表及顺序）
   late final List<RankType> types = ZoneTabUtils.visibleTypes;
 
   static const seriesTag = 'rankPopularSeries';

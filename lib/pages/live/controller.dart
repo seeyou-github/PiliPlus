@@ -5,7 +5,6 @@ import 'package:PiliPlus/models/common/live_category.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_list.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/data.dart';
 import 'package:PiliPlus/models_new/live/live_second_list/data.dart';
-import 'package:PiliPlus/models_new/live/live_second_list/tag.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/pages/live/category_controller.dart';
@@ -19,8 +18,11 @@ class LiveController extends CommonListController
   @override
   void onInit() {
     super.onInit();
-    // 分类切换后重新拉取（含同步 / 恢复备份把选中项重置为「推荐」）
+    // 分类切换后重新拉取（含同步 / 恢复备份把选中项重置为「推荐」）。
+    // 「推荐 / 人气 / 具体分区」三者互斥，切换时可能先后改动两个 Rx，
+    // 这里用签名去重，保证一次切换只触发一次请求。
     ever(categoryCtr.selected, (_) => _onSelectCategory());
+    ever(categoryCtr.popularity, (_) => _onSelectCategory());
     queryData();
   }
 
@@ -31,13 +33,6 @@ class LiveController extends CommonListController
       : Get.put(LiveCategoryController());
 
   int? count;
-
-  // area
-  String? sortType;
-
-  // tag
-  final RxInt tagIndex = 0.obs;
-  List<LiveSecondTag>? newTags;
 
   double _topHeight = 0.0;
   void onTopHeightChanged(double value) {
@@ -52,7 +47,8 @@ class LiveController extends CommonListController
   bool showFirstFrame = false;
 
   /// 当前是否处于「推荐」分类
-  bool get isRecommend => categoryCtr.selected.value == null;
+  bool get isRecommend =>
+      categoryCtr.selected.value == null && !categoryCtr.popularity.value;
 
   @override
   void checkIsEnd(int length) {
@@ -80,11 +76,6 @@ class LiveController extends CommonListController
         );
       } else if (res is LiveSecondData) {
         count = res.count;
-        newTags = res.newTags;
-        if (sortType != null) {
-          tagIndex.value =
-              newTags?.indexWhere((e) => e.sortType == sortType) ?? -1;
-        }
       }
     }
     return false;
@@ -92,13 +83,21 @@ class LiveController extends CommonListController
 
   @override
   Future<LoadingState> customGetData() {
+    // 「人气」：全部直播按人气排序
+    if (categoryCtr.popularity.value) {
+      return LiveHttp.liveSecondList(
+        pn: page,
+        areaId: 0,
+        parentAreaId: 0,
+        sortType: 'online',
+      );
+    }
     final category = categoryCtr.selected.value;
     if (category != null) {
       return LiveHttp.liveSecondList(
         pn: page,
         areaId: category.id,
         parentAreaId: category.parentId,
-        sortType: sortType,
       );
     }
     return LiveHttp.liveFeedIndex(pn: page);
@@ -127,36 +126,31 @@ class LiveController extends CommonListController
   }
 
   /// 切换分类（[category] 为 null 表示「推荐」）
-  void selectCategory(LiveCategory? category) {
-    if (categoryCtr.selected.value?.key == category?.key) return;
-    categoryCtr.select(category);
-  }
+  void selectCategory(LiveCategory? category) => categoryCtr.select(category);
 
-  /// 分类变化后的统一处理：重置标签与分页并重新拉取。
+  /// 切换到「人气」
+  void selectPopularity() => categoryCtr.selectPopularity();
+
+  /// 当前分类签名，用于去重（推荐 / 人气 / 具体分区互斥）
+  String get _tabSig => categoryCtr.popularity.value
+      ? 'popularity'
+      : (categoryCtr.selected.value?.key ?? 'recommend');
+
+  String _lastTabSig = '';
+
+  /// 分类变化后的统一处理：重置分页并重新拉取。
   /// 上一次请求可能仍在飞行中，这里解除 isLoading 让新分类立即生效；
   /// 旧请求晚到会短暂覆盖，最终以最后返回的结果为准。
   void _onSelectCategory() {
-    tagIndex.value = 0;
-    newTags = null;
-    sortType = null;
+    final sig = _tabSig;
+    // 一次切换可能先后改动 selected / popularity，签名相同则忽略
+    if (sig == _lastTabSig) return;
+    _lastTabSig = sig;
     count = null;
     page = 1;
     isEnd = false;
     isLoading = false;
     loadingState.value = LoadingState<List<dynamic>?>.loading();
-    queryData().whenComplete(_jumpToListTop);
-  }
-
-  void onSelectTag(int index, String? sortType) {
-    if (isLoading) {
-      return;
-    }
-    tagIndex.value = index;
-    this.sortType = sortType;
-
-    count = null;
-    page = 1;
-    isEnd = false;
     queryData().whenComplete(_jumpToListTop);
   }
 

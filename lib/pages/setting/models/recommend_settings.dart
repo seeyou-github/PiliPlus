@@ -61,7 +61,7 @@ List<SettingsModel> get recommendFilterSettings => [
     key: SettingBoxKey.minLikeRatioForRecommend,
     values: [0, 1, 2, 3, 4],
     onChanged: (value) => RecommendFilter.minLikeRatioForRecommend = value,
-    filterScope: 'Web推荐、热门、热榜',
+    filterScope: 'Web推荐、热门、排行',
   ),
   getBanWordModel(
     title: '标题关键词过滤',
@@ -70,16 +70,16 @@ List<SettingsModel> get recommendFilterSettings => [
       RecommendFilter.rcmdRegExp = value;
       RecommendFilter.enableFilter = value.pattern.isNotEmpty;
     },
-    banScope: '推荐、热门、热榜、相关视频',
+    banScope: '推荐、热门、排行、相关视频',
   ),
   getBanWordModel(
-    title: '热榜关键词过滤',
+    title: '排行关键词过滤',
     key: SettingBoxKey.banWordForZone,
     onChanged: (value) {
       VideoHttp.zoneRegExp = value;
       VideoHttp.enableFilter = value.pattern.isNotEmpty;
     },
-    banScope: 'App推荐、热门、热榜',
+    banScope: 'App推荐、热门、排行',
   ),
   getVideoFilterSelectModel(
     title: '视频时长',
@@ -94,7 +94,7 @@ List<SettingsModel> get recommendFilterSettings => [
     key: SettingBoxKey.minPlayForRcmd,
     values: [0, 50, 100, 500, 1000],
     onChanged: (value) => RecommendFilter.minPlayForRcmd = value,
-    filterScope: '推荐、热门、热榜、相关视频',
+    filterScope: '推荐、热门、排行、相关视频',
   ),
   SwitchModel(
     title: '已关注UP豁免推荐过滤',

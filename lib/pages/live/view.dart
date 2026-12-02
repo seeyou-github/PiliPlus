@@ -116,24 +116,33 @@ class _LivePageState extends State<LivePage>
               child: Obx(() {
                 // 取快照：读取全部元素以建立依赖，固定分类增删 / 重排后能刷新
                 final pinned = categoryCtr.pinned.toList();
+                final isPopularity = categoryCtr.popularity.value;
                 final selectedKey = categoryCtr.selected.value?.key;
+                final isRecommend = !isPopularity && selectedKey == null;
                 return ListView.builder(
                   scrollDirection: .horizontal,
                   padding: const .only(right: 8),
                   physics: const AlwaysScrollableScrollPhysics(),
-                  itemCount: pinned.length + 1,
+                  itemCount: pinned.length + 2,
                   itemBuilder: (context, index) {
                     if (index == 0) {
                       return _buildAreaChip(
                         '推荐',
-                        selectedKey == null,
+                        isRecommend,
                         () => controller.selectCategory(null),
                       );
                     }
-                    final item = pinned[index - 1];
+                    if (index == 1) {
+                      return _buildAreaChip(
+                        '人气',
+                        isPopularity,
+                        controller.selectPopularity,
+                      );
+                    }
+                    final item = pinned[index - 2];
                     return _buildAreaChip(
                       item.name,
-                      selectedKey == item.key,
+                      !isPopularity && selectedKey == item.key,
                       () => controller.selectCategory(item),
                     );
                   },
@@ -229,42 +238,6 @@ class _LivePageState extends State<LivePage>
       ),
       Success(:final response) => SliverMainAxisGroup(
         slivers: [
-          if (controller.newTags case final newTags? when newTags.isNotEmpty)
-            SliverPinnedHeader(
-              backgroundColor: colorScheme.surface,
-              child: SizedBox(
-                // 8+10+13*textScaler
-                height: 18.0 + textScaler.scale(13),
-                child: Obx(() {
-                  final tagIndex = controller.tagIndex.value;
-                  return ListView.separated(
-                    scrollDirection: .horizontal,
-                    padding: const .only(bottom: 8),
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    itemBuilder: (context, index) {
-                      final item = newTags[index];
-                      final isCurr = index == tagIndex;
-                      return SearchText(
-                        height: 1,
-                        fontSize: 13,
-                        padding: const .symmetric(horizontal: 8, vertical: 5),
-                        text: item.name!,
-                        bgColor: isCurr
-                            ? colorScheme.secondaryContainer
-                            : Colors.transparent,
-                        textColor: isCurr
-                            ? colorScheme.onSecondaryContainer
-                            : null,
-                        onTap: (value) =>
-                            controller.onSelectTag(index, item.sortType),
-                      );
-                    },
-                    itemCount: newTags.length,
-                  );
-                }),
-              ),
-            ),
           response != null && response.isNotEmpty
               ? SliverGrid.builder(
                   gridDelegate: gridDelegate,

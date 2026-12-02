@@ -438,8 +438,8 @@ List<SettingsModel> get styleSettings => [
   ),
   NormalModel(
     onTap: (context, setState) => Get.toNamed('/zoneSetting'),
-    title: '隐藏指定热榜',
-    subtitle: '在热榜tab隐藏或调换热榜',
+    title: '隐藏指定排行',
+    subtitle: '在排行tab隐藏或调换排行',
     leading: const Icon(Icons.category_outlined),
   ),
   SwitchModel(

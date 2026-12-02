@@ -6,6 +6,9 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/rcmd_category.dart';
 import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
+import 'package:PiliPlus/utils/local_blacklist.dart';
+import 'package:PiliPlus/utils/recommend_filter.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:dio/dio.dart';
 
 /// 首页推荐分区相关接口
@@ -157,6 +160,17 @@ abstract final class RcmdCategoryHttp {
             Map<String, dynamic>.from(item),
           );
           if (video.bvid.isNullOrEmpty || video.title.isNullOrEmpty) continue;
+          // 与主页推荐流保持一致：过滤本地黑名单 UP、充电专属、关键词/时长/点赞率
+          if (LocalBlacklist.blocked(
+            mid: video.owner?.mid,
+            name: video.owner?.name,
+          )) {
+            continue;
+          }
+          if (Pref.hideUpowerExclusiveVideo && video.isUpowerExclusive) {
+            continue;
+          }
+          if (RecommendFilter.filterWithExempt(video)) continue;
           list.add(video);
         }
       }

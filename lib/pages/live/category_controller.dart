@@ -27,6 +27,9 @@ class LiveCategoryController extends GetxController {
   /// 当前选中的分类；null 表示「推荐」
   final Rx<LiveCategory?> selected = Rx<LiveCategory?>(null);
 
+  /// 是否处于「人气」分类（全部直播按人气排序）
+  final RxBool popularity = false.obs;
+
   bool _loaded = false;
   bool _fetching = false;
 
@@ -171,11 +174,21 @@ class LiveCategoryController extends GetxController {
   }
 
   void select(LiveCategory? category) {
-    if (selected.value?.key == category?.key) return;
+    if (selected.value?.key == category?.key && !popularity.value) return;
+    // 先改 selected 再关掉 popularity，保证「签名去重」只触发一次刷新
     selected.value = category;
+    popularity.value = false;
   }
 
   void selectRecommend() => select(null);
+
+  /// 切换到「人气」：全部直播按人气排序
+  void selectPopularity() {
+    if (popularity.value) return;
+    // 先打开 popularity 再清空 selected，同样只为触发一次刷新
+    popularity.value = true;
+    selected.value = null;
+  }
 
   /// 固定 / 取消固定
   Future<void> togglePin(LiveCategory category) async {

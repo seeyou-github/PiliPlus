@@ -46,7 +46,7 @@ class _SettingPageState extends State<SettingPage> {
   static const List<_SettingsModel> _items = [
     _SettingsModel(
       type: .filterSetting,
-      subtitle: '黑名单、标题/热榜/评论/动态关键词、点赞率、时长、播放量等',
+      subtitle: '黑名单、标题/排行/评论/动态关键词、点赞率、时长、播放量等',
       icon: Icon(Icons.filter_alt_outlined),
     ),
     _SettingsModel(
