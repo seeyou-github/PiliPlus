@@ -12,12 +12,13 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_data_list_item.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_list.dart';
 import 'package:PiliPlus/pages/live/controller.dart';
+import 'package:PiliPlus/pages/live/widgets/live_category_sheet.dart';
 import 'package:PiliPlus/pages/live/widgets/live_item_app.dart';
 import 'package:PiliPlus/pages/live/widgets/sliver_pinned_header.dart';
-import 'package:PiliPlus/pages/live_area/view.dart';
 import 'package:PiliPlus/pages/live_follow/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -41,6 +42,13 @@ class _LivePageState extends State<LivePage>
 
   @override
   bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    // 分类栏需要本地固定的分类，先读缓存再构建
+    controller.categoryCtr.loadLocal();
+  }
 
   @override
   void didChangeDependencies() {
@@ -73,11 +81,8 @@ class _LivePageState extends State<LivePage>
   }
 
   Widget _buildTop(Pair<LiveCardList?, LiveCardList?> data) {
-    final list = data.second?.cardData?.areaEntranceV3?.list;
-    if (list == null) return const SliverToBoxAdapter();
-
     final areaHeight = 10.0 + textScaler.scale(14);
-    final area = _buildLiveArea(list, areaHeight);
+    final area = _buildLiveArea(areaHeight);
 
     final follow = data.first;
     if (follow != null) {
@@ -98,7 +103,8 @@ class _LivePageState extends State<LivePage>
     );
   }
 
-  Widget _buildLiveArea(List<CardLiveItem> list, double areaHeight) {
+  Widget _buildLiveArea(double areaHeight) {
+    final categoryCtr = controller.categoryCtr;
     return Padding(
       padding: const .symmetric(vertical: 8.0),
       child: Row(
@@ -108,34 +114,29 @@ class _LivePageState extends State<LivePage>
               // 10+14*textScaler
               height: areaHeight,
               child: Obx(() {
-                final areaIndex = controller.areaIndex.value;
-                return ListView.separated(
+                // 取快照：读取全部元素以建立依赖，固定分类增删 / 重排后能刷新
+                final pinned = categoryCtr.pinned.toList();
+                final selectedKey = categoryCtr.selected.value?.key;
+                return ListView.builder(
                   scrollDirection: .horizontal,
                   padding: const .only(right: 8),
                   physics: const AlwaysScrollableScrollPhysics(),
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemCount: pinned.length + 1,
                   itemBuilder: (context, index) {
-                    final isFirst = index == 0;
-                    late final item = list[index - 1];
-                    final isCurr = index == areaIndex;
-                    return SearchText(
-                      height: 1,
-                      fontSize: 14,
-                      padding: const .symmetric(horizontal: 8, vertical: 5),
-                      text: isFirst ? '推荐' : item.title!,
-                      bgColor: isCurr
-                          ? colorScheme.secondaryContainer
-                          : Colors.transparent,
-                      textColor: isCurr
-                          ? colorScheme.onSecondaryContainer
-                          : null,
-                      onTap: (_) => controller.onSelectArea(
-                        index,
-                        isFirst ? null : item,
-                      ),
+                    if (index == 0) {
+                      return _buildAreaChip(
+                        '推荐',
+                        selectedKey == null,
+                        () => controller.selectCategory(null),
+                      );
+                    }
+                    final item = pinned[index - 1];
+                    return _buildAreaChip(
+                      item.name,
+                      selectedKey == item.key,
+                      () => controller.selectCategory(item),
                     );
                   },
-                  itemCount: list.length + 1,
                 );
               }),
             ),
@@ -174,11 +175,34 @@ class _LivePageState extends State<LivePage>
             size: 26,
             iconSize: 16,
             context: context,
-            tooltip: '全部标签',
+            tooltip: '全部分类',
             icon: const Icon(Icons.widgets),
-            onPressed: () => Get.to(const LiveAreaPage()),
+            onPressed: () => showLiveCategorySheet(context, categoryCtr),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAreaChip(String text, bool isCurr, VoidCallback onTap) {
+    return Padding(
+      padding: const .only(right: 12),
+      child: Center(
+        widthFactor: 1,
+        child: SearchText(
+          height: 1,
+          fontSize: 14,
+          padding: const .symmetric(horizontal: 8, vertical: 5),
+          text: text,
+          bgColor: isCurr
+              ? colorScheme.secondaryContainer
+              : Colors.transparent,
+          textColor: isCurr ? colorScheme.onSecondaryContainer : null,
+          onTap: (_) {
+            feedBack();
+            onTap();
+          },
+        ),
       ),
     );
   }

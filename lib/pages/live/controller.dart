@@ -1,13 +1,14 @@
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/http/live.dart';
 import 'package:PiliPlus/http/loading_state.dart';
-import 'package:PiliPlus/models_new/live/live_feed_index/card_data_list_item.dart';
+import 'package:PiliPlus/models/common/live_category.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_list.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/data.dart';
 import 'package:PiliPlus/models_new/live/live_second_list/data.dart';
 import 'package:PiliPlus/models_new/live/live_second_list/tag.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
+import 'package:PiliPlus/pages/live/category_controller.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:flutter/widgets.dart' show ScrollController;
@@ -18,16 +19,21 @@ class LiveController extends CommonListController
   @override
   void onInit() {
     super.onInit();
+    // 分类切换后重新拉取（含同步 / 恢复备份把选中项重置为「推荐」）
+    ever(categoryCtr.selected, (_) => _onSelectCategory());
     queryData();
   }
+
+  /// 直播分类状态（固定分类 + 当前选中）
+  LiveCategoryController get categoryCtr =>
+      Get.isRegistered<LiveCategoryController>()
+      ? Get.find<LiveCategoryController>()
+      : Get.put(LiveCategoryController());
 
   int? count;
 
   // area
-  int? areaId;
   String? sortType;
-  int? parentAreaId;
-  final RxInt areaIndex = 0.obs;
 
   // tag
   final RxInt tagIndex = 0.obs;
@@ -44,6 +50,9 @@ class LiveController extends CommonListController
   final followController = ScrollController();
 
   bool showFirstFrame = false;
+
+  /// 当前是否处于「推荐」分类
+  bool get isRecommend => categoryCtr.selected.value == null;
 
   @override
   void checkIsEnd(int length) {
@@ -83,11 +92,12 @@ class LiveController extends CommonListController
 
   @override
   Future<LoadingState> customGetData() {
-    if (areaIndex.value != 0) {
+    final category = categoryCtr.selected.value;
+    if (category != null) {
       return LiveHttp.liveSecondList(
         pn: page,
-        areaId: areaId,
-        parentAreaId: parentAreaId,
+        areaId: category.id,
+        parentAreaId: category.parentId,
         sortType: sortType,
       );
     }
@@ -99,7 +109,7 @@ class LiveController extends CommonListController
     count = null;
     page = 1;
     isEnd = false;
-    if (areaIndex.value != 0) {
+    if (!isRecommend) {
       queryTop().whenComplete(followController.jumpToTop);
       return queryData();
     }
@@ -113,30 +123,28 @@ class LiveController extends CommonListController
         first: response.followItem,
         second: response.areaItem,
       );
-      areaIndex.value =
-          (response.areaItem?.cardData?.areaEntranceV3?.list?.indexWhere(
-                (e) => e.areaV2Id == areaId && e.areaV2ParentId == parentAreaId,
-              ) ??
-              -2) +
-          1;
     }
   }
 
-  void onSelectArea(int index, CardLiveItem? cardLiveItem) {
-    if (isLoading) {
-      return; // areaIndex conflict
-    }
-    if (index == areaIndex.value) {
-      return;
-    }
+  /// 切换分类（[category] 为 null 表示「推荐」）
+  void selectCategory(LiveCategory? category) {
+    if (categoryCtr.selected.value?.key == category?.key) return;
+    categoryCtr.select(category);
+  }
+
+  /// 分类变化后的统一处理：重置标签与分页并重新拉取。
+  /// 上一次请求可能仍在飞行中，这里解除 isLoading 让新分类立即生效；
+  /// 旧请求晚到会短暂覆盖，最终以最后返回的结果为准。
+  void _onSelectCategory() {
     tagIndex.value = 0;
     newTags = null;
     sortType = null;
-    areaIndex.value = index;
-    areaId = cardLiveItem?.areaV2Id;
-    parentAreaId = cardLiveItem?.areaV2ParentId;
-
-    _onSelectAreaTag();
+    count = null;
+    page = 1;
+    isEnd = false;
+    isLoading = false;
+    loadingState.value = LoadingState<List<dynamic>?>.loading();
+    queryData().whenComplete(_jumpToListTop);
   }
 
   void onSelectTag(int index, String? sortType) {
@@ -146,10 +154,6 @@ class LiveController extends CommonListController
     tagIndex.value = index;
     this.sortType = sortType;
 
-    _onSelectAreaTag();
-  }
-
-  void _onSelectAreaTag() {
     count = null;
     page = 1;
     isEnd = false;

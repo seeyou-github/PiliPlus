@@ -27,10 +27,10 @@ enum HomeTabType implements EnumWithLabel {
   const HomeTabType(this.label);
 
   static const List<HomeTabType> defaultTabs = [
-    live,
     rcmd,
     hot,
     rank,
+    live,
   ];
 
   ScrollOrRefreshMixin Function() get ctr => switch (this) {

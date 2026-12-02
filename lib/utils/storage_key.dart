@@ -277,6 +277,8 @@ abstract final class LocalCacheKey {
       blackNames = 'blackNames',
       // 首页推荐页分类缓存（全部分类 + 固定分类），参与跨设备同步
       rcmdCategories = 'rcmdCategories',
+      // 直播页分类缓存（全部分类 + 固定分类），参与跨设备同步
+      liveCategories = 'liveCategories',
       webdavSyncState = 'webdavSyncState';
 }
 
