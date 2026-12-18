@@ -544,7 +544,8 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         mid: mid,
         name: videoDetail.owner?.name,
         face: videoDetail.owner?.face,
-        isFollow: (followStatus.value.attribute ?? 0) != 0,
+        // 游客态 followStatus.attribute 不会请求接口，需以本地关注状态为准
+        isFollow: effectiveFollowAttribute != 0,
         onChanged: (attribute) {
           followStatus
             ..value.attribute = attribute

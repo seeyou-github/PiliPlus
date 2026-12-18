@@ -188,6 +188,8 @@ abstract final class WebDavAutoSync {
       final remote = bytes == null ? null : _SyncState.decode(bytes);
 
       final now = DateTime.now().millisecondsSinceEpoch;
+      final pendingFollowDeletes = LocalLibrary.pendingFollowDeletes;
+      final pendingFavDeletes = LocalLibrary.pendingFavDeletes;
       final local = _SyncState.fromLocal(
         baseline,
         now: now,
@@ -211,6 +213,11 @@ abstract final class WebDavAutoSync {
       if (remote == null || !merged.sameAs(remote)) {
         await WebDav().uploadBackup(merged.encode(), WebDav.syncFileName);
       }
+      // 远端已写入墓碑后再确认删除记录，失败时下次同步仍可重试
+      LocalLibrary.ackPendingDeletes(
+        follows: pendingFollowDeletes,
+        favs: pendingFavDeletes,
+      );
       _lastSyncAt = DateTime.now();
       return const WebDavSyncResult.success();
     } catch (e) {
@@ -353,6 +360,10 @@ class _SyncState {
     int? restoreBasis,
   }) {
     final state = _SyncState();
+    // 恢复备份的时间基准不能晚于当前时间，否则之后的本机删除会输给这些未来时间戳
+    final restoreAt = restoreBasis == null
+        ? null
+        : (restoreBasis > now ? now : restoreBasis);
 
     final follows = {
       for (final item in LocalLibrary.follows) '${item.mid}': item,
@@ -364,19 +375,20 @@ class _SyncState {
         state.follows[entry.key] = base;
       } else if (base != null) {
         state.follows[entry.key] = _Record(
-          updatedAt: restoreBasis ?? now,
+          updatedAt: restoreAt ?? now,
           data: map,
         );
       } else {
         state.follows[entry.key] = _Record(
           updatedAt: entry.value.addTime > 0
               ? entry.value.addTime
-              : (restoreBasis ?? now),
+              : (restoreAt ?? now),
           data: map,
         );
       }
     }
     _carryTombstones(state.follows, baseline?.follows, follows.keys, now);
+    _applyPendingDeletes(state.follows, LocalLibrary.pendingFollowDeletes);
 
     final favs = {for (final item in LocalLibrary.favs) item.key: item};
     for (final entry in favs.entries) {
@@ -386,19 +398,20 @@ class _SyncState {
         state.favs[entry.key] = base;
       } else if (base != null) {
         state.favs[entry.key] = _Record(
-          updatedAt: restoreBasis ?? now,
+          updatedAt: restoreAt ?? now,
           data: map,
         );
       } else {
         state.favs[entry.key] = _Record(
           updatedAt: entry.value.addTime > 0
               ? entry.value.addTime
-              : (restoreBasis ?? now),
+              : (restoreAt ?? now),
           data: map,
         );
       }
     }
     _carryTombstones(state.favs, baseline?.favs, favs.keys, now);
+    _applyPendingDeletes(state.favs, LocalLibrary.pendingFavDeletes);
 
     final mids = GlobalData().blackMids;
     for (final mid in mids) {
@@ -406,7 +419,7 @@ class _SyncState {
       final base = baseline?.blackMids[key];
       state.blackMids[key] = base != null && !base.deleted
           ? base
-          : _Record(updatedAt: restoreBasis ?? now);
+          : _Record(updatedAt: restoreAt ?? now);
     }
     _carryTombstones(
       state.blackMids,
@@ -423,7 +436,7 @@ class _SyncState {
       final base = baseline?.blackNames[name];
       state.blackNames[name] = base != null && !base.deleted
           ? base
-          : _Record(updatedAt: restoreBasis ?? now);
+          : _Record(updatedAt: restoreAt ?? now);
     }
     _carryTombstones(state.blackNames, baseline?.blackNames, names, now);
 
@@ -434,7 +447,7 @@ class _SyncState {
       LocalCacheKey.rcmdCategories,
       baseline?.cats,
       now: now,
-      restoreBasis: restoreBasis,
+      restoreBasis: restoreAt,
     );
     _collectCategoryRecord(
       state.liveCats,
@@ -442,7 +455,7 @@ class _SyncState {
       LocalCacheKey.liveCategories,
       baseline?.liveCats,
       now: now,
-      restoreBasis: restoreBasis,
+      restoreBasis: restoreAt,
     );
 
     return state;
@@ -477,6 +490,27 @@ class _SyncState {
         updatedAt: updatedAt > 0 ? updatedAt : (restoreBasis ?? now),
         data: data,
       );
+    }
+  }
+
+  /// 把本机记录的待同步删除写成墓碑
+  ///
+  /// 即使同步基线里没有对应条目（例如恢复备份 / 导入后立即取关），也能把删除传播出去。
+  static void _applyPendingDeletes(
+    Map<String, _Record> target,
+    Map<Object, int> pending,
+  ) {
+    for (final entry in pending.entries) {
+      final key = '${entry.key}';
+      final current = target[key];
+      // 本机仍有该项说明已重新关注 / 收藏，交给正常的新增流程处理
+      if (current != null && !current.deleted) continue;
+      if (current != null &&
+          current.deleted &&
+          current.updatedAt >= entry.value) {
+        continue;
+      }
+      target[key] = _Record(updatedAt: entry.value, deleted: true);
     }
   }
 
@@ -515,7 +549,12 @@ class _SyncState {
     final result = Map<String, _Record>.from(remote);
     for (final entry in local.entries) {
       final other = result[entry.key];
-      if (other == null || entry.value.updatedAt > other.updatedAt) {
+      if (other == null ||
+          entry.value.updatedAt > other.updatedAt ||
+          // 时间戳相同时删除优先，避免本地刚取关被同一毫秒的旧记录覆盖
+          (entry.value.updatedAt == other.updatedAt &&
+              entry.value.deleted &&
+              !other.deleted)) {
         result[entry.key] = entry.value;
       }
     }
@@ -560,7 +599,9 @@ class _SyncState {
       final record = entry.value;
       final current = currentFollows[entry.key];
       if (record.deleted) {
-        if (current != null) LocalLibrary.unfollow(current.mid);
+        if (current != null) {
+          LocalLibrary.unfollow(current.mid, recordDeletion: false);
+        }
         continue;
       }
       final data = record.data;
@@ -575,7 +616,13 @@ class _SyncState {
       final record = entry.value;
       final current = currentFavs[entry.key];
       if (record.deleted) {
-        if (current != null) LocalLibrary.removeFav(current.type, current.oid);
+        if (current != null) {
+          LocalLibrary.removeFav(
+            current.type,
+            current.oid,
+            recordDeletion: false,
+          );
+        }
         continue;
       }
       final data = record.data;

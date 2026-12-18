@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:PiliPlus/models/local/local_fav_item.dart';
 import 'package:PiliPlus/models/local/local_follow_item.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 
@@ -18,6 +21,15 @@ class LocalLibrary {
 
   static final Map<int, LocalFollowItem> _follows = {};
   static final Map<String, LocalFavItem> _favs = {};
+
+  /// 待同步的本地删除记录：mid -> 删除时间（毫秒）
+  ///
+  /// 与同步基线无关，只要用户主动取关就会落盘，避免「基线里没有该条目」时
+  /// 删除无法被同步识别（例如恢复备份 / 导入后立即取关），被云端旧记录重新加回。
+  static final Map<int, int> _followDeletes = {};
+
+  /// 待同步的本地收藏删除记录：item.key -> 删除时间（毫秒）
+  static final Map<String, int> _favDeletes = {};
 
   /// 本地关注数量
   static final followCount = 0.obs;
@@ -45,8 +57,47 @@ class LocalLibrary {
       final item = LocalFavItem.fromMap(entry.key, entry.value);
       if (item.oid > 0) _favs[item.key] = item;
     }
+    for (final entry in _decodeDeletes(
+      GStorage.localCache.get(LocalCacheKey.localFollowDeletes),
+    ).entries) {
+      final mid = int.tryParse(entry.key);
+      if (mid != null && mid > 0) _followDeletes[mid] = entry.value;
+    }
+    _favDeletes.addAll(
+      _decodeDeletes(GStorage.localCache.get(LocalCacheKey.localFavDeletes)),
+    );
     followCount.value = _follows.length;
     favCount.value = _favs.length;
+  }
+
+  static Map<String, int> _decodeDeletes(Object? raw) {
+    if (raw is! String || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final result = <String, int>{};
+      for (final entry in decoded.entries) {
+        final at = (entry.value as num?)?.toInt();
+        if (at != null && at > 0) result['${entry.key}'] = at;
+      }
+      return result;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static void _saveFollowDeletes() {
+    GStorage.localCache.put(
+      LocalCacheKey.localFollowDeletes,
+      jsonEncode({for (final e in _followDeletes.entries) '${e.key}': e.value}),
+    );
+  }
+
+  static void _saveFavDeletes() {
+    GStorage.localCache.put(
+      LocalCacheKey.localFavDeletes,
+      jsonEncode({for (final e in _favDeletes.entries) e.key: e.value}),
+    );
   }
 
   // ---------------- 本地关注 ----------------
@@ -73,20 +124,38 @@ class LocalLibrary {
     final exists = _follows.containsKey(item.mid);
     _follows[item.mid] = item;
     _followBox.put(item.mid, item.toMap());
+    if (_followDeletes.remove(item.mid) != null) {
+      _saveFollowDeletes();
+    }
     followCount.value = _follows.length;
     return !exists;
   }
 
-  static bool unfollow(int mid) {
+  /// 取消本地关注
+  ///
+  /// [recordDeletion] 为 true 时记录待同步删除（用户主动取关）；
+  /// 同步写回远端删除时应传 false，避免把远端墓碑当成新的本地删除再上传。
+  static bool unfollow(int mid, {bool recordDeletion = true}) {
     _ensureLoaded();
     if (_follows.remove(mid) == null) return false;
     _followBox.delete(mid);
+    if (recordDeletion) {
+      _followDeletes[mid] = DateTime.now().millisecondsSinceEpoch;
+      _saveFollowDeletes();
+    }
     followCount.value = _follows.length;
     return true;
   }
 
   static void clearFollows() {
     _ensureLoaded();
+    if (_follows.isNotEmpty) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final mid in _follows.keys) {
+        _followDeletes[mid] = now;
+      }
+      _saveFollowDeletes();
+    }
     _follows.clear();
     _followBox.clear();
     followCount.value = 0;
@@ -127,15 +196,27 @@ class LocalLibrary {
     final exists = _favs.containsKey(item.key);
     _favs[item.key] = item;
     _favBox.put(item.key, item.toMap());
+    if (_favDeletes.remove(item.key) != null) {
+      _saveFavDeletes();
+    }
     favCount.value = _favs.length;
     return !exists;
   }
 
-  static bool removeFav(LocalFavType type, int oid) {
+  /// 移除本地收藏，[recordDeletion] 同 [unfollow]
+  static bool removeFav(
+    LocalFavType type,
+    int oid, {
+    bool recordDeletion = true,
+  }) {
     _ensureLoaded();
     final key = '${type.name}:$oid';
     if (_favs.remove(key) == null) return false;
     _favBox.delete(key);
+    if (recordDeletion) {
+      _favDeletes[key] = DateTime.now().millisecondsSinceEpoch;
+      _saveFavDeletes();
+    }
     favCount.value = _favs.length;
     return true;
   }
@@ -145,17 +226,73 @@ class LocalLibrary {
 
   static void clearFavs([LocalFavType? type]) {
     _ensureLoaded();
+    final now = DateTime.now().millisecondsSinceEpoch;
     if (type == null) {
+      for (final key in _favs.keys) {
+        _favDeletes[key] = now;
+      }
       _favs.clear();
       _favBox.clear();
     } else {
-      _favs.removeWhere((_, v) => v.type == type);
+      _favs.removeWhere((key, v) {
+        if (v.type != type) return false;
+        _favDeletes[key] = now;
+        return true;
+      });
       _favBox.keys
           .where((k) => '$k'.startsWith('${type.name}:'))
           .toList()
           .forEach(_favBox.delete);
     }
+    _saveFavDeletes();
     favCount.value = _favs.length;
+  }
+
+  // ---------------- 待同步删除记录 ----------------
+
+  /// 待同步的本地关注删除记录（mid -> 删除时间）
+  static Map<int, int> get pendingFollowDeletes {
+    _ensureLoaded();
+    return Map<int, int>.unmodifiable(_followDeletes);
+  }
+
+  /// 待同步的本地收藏删除记录（item.key -> 删除时间）
+  static Map<String, int> get pendingFavDeletes {
+    _ensureLoaded();
+    return Map<String, int>.unmodifiable(_favDeletes);
+  }
+
+  /// 同步成功写入远端后确认删除记录已处理
+  ///
+  /// 只清除与 [follows] / [favs] 中记录时间一致、且期间未重新关注 / 收藏的项。
+  static void ackPendingDeletes({
+    Map<int, int>? follows,
+    Map<String, int>? favs,
+  }) {
+    _ensureLoaded();
+    var followChanged = false;
+    if (follows != null) {
+      for (final entry in follows.entries) {
+        if (_follows.containsKey(entry.key)) continue;
+        if (_followDeletes[entry.key] == entry.value) {
+          _followDeletes.remove(entry.key);
+          followChanged = true;
+        }
+      }
+    }
+    if (followChanged) _saveFollowDeletes();
+
+    var favChanged = false;
+    if (favs != null) {
+      for (final entry in favs.entries) {
+        if (_favs.containsKey(entry.key)) continue;
+        if (_favDeletes[entry.key] == entry.value) {
+          _favDeletes.remove(entry.key);
+          favChanged = true;
+        }
+      }
+    }
+    if (favChanged) _saveFavDeletes();
   }
 
   // ---------------- 导入 / 导出 ----------------
@@ -179,22 +316,28 @@ class LocalLibrary {
     final favs = json['favs'];
 
     if (follows is List) {
+      var changed = false;
       for (final e in follows) {
         final item = LocalFollowItem.fromMap(null, e);
         if (item.mid > 0) {
           _follows[item.mid] = item;
+          changed = _followDeletes.remove(item.mid) != null || changed;
           await _followBox.put(item.mid, item.toMap());
         }
       }
+      if (changed) _saveFollowDeletes();
     }
     if (favs is List) {
+      var changed = false;
       for (final e in favs) {
         final item = LocalFavItem.fromMap(null, e);
         if (item.oid > 0) {
           _favs[item.key] = item;
+          changed = _favDeletes.remove(item.key) != null || changed;
           await _favBox.put(item.key, item.toMap());
         }
       }
+      if (changed) _saveFavDeletes();
     }
     followCount.value = _follows.length;
     favCount.value = _favs.length;

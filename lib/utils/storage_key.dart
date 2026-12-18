@@ -279,7 +279,10 @@ abstract final class LocalCacheKey {
       rcmdCategories = 'rcmdCategories',
       // 直播页分类缓存（全部分类 + 固定分类），参与跨设备同步
       liveCategories = 'liveCategories',
-      webdavSyncState = 'webdavSyncState';
+      webdavSyncState = 'webdavSyncState',
+      // 待同步的本地关注 / 收藏删除记录（JSON），用于同步基线缺失时仍能传播删除
+      localFollowDeletes = 'localFollowDeletes',
+      localFavDeletes = 'localFavDeletes';
 }
 
 abstract final class VideoBoxKey {
