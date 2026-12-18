@@ -19,28 +19,8 @@ class LocalLibrary {
 
   static bool _loaded = false;
 
-  /// 尚未落盘的写入任务：应用退出 / 切后台前调用 [flush] 等它们写完，
-  /// 避免取关后立刻关闭应用时 Hive 异步写入被进程退出截断
-  static final Set<Future<void>> _pendingWrites = {};
-
-  static void _track(Future<void> future) {
-    _pendingWrites.add(future);
-    future.then(
-      (_) => _pendingWrites.remove(future),
-      onError: (_) => _pendingWrites.remove(future),
-    );
-  }
-
   /// 等待本地关注 / 收藏及其删除记录的写入全部落盘
-  static Future<void> flush() async {
-    while (_pendingWrites.isNotEmpty) {
-      try {
-        await Future.wait(_pendingWrites.toList());
-      } catch (_) {
-        // 单次写入失败不阻塞退出流程，剩余任务继续等待
-      }
-    }
-  }
+  static Future<void> flush() => GStorage.flush();
 
   static final Map<int, LocalFollowItem> _follows = {};
   static final Map<String, LocalFavItem> _favs = {};
@@ -106,7 +86,7 @@ class LocalLibrary {
         if (item == null) continue;
         if (entry.value >= item.addTime) {
           _follows.remove(entry.key);
-          _track(_followBox.delete(entry.key));
+          _followBox.delete(entry.key);
         } else {
           _followDeletes.remove(entry.key);
           changedDeletes = true;
@@ -121,7 +101,7 @@ class LocalLibrary {
         if (item == null) continue;
         if (entry.value >= item.addTime) {
           _favs.remove(entry.key);
-          _track(_favBox.delete(entry.key));
+          _favBox.delete(entry.key);
         } else {
           _favDeletes.remove(entry.key);
           changedDeletes = true;
@@ -148,22 +128,16 @@ class LocalLibrary {
   }
 
   static void _saveFollowDeletes() {
-    _track(
-      GStorage.localCache.put(
-        LocalCacheKey.localFollowDeletes,
-        jsonEncode({
-          for (final e in _followDeletes.entries) '${e.key}': e.value,
-        }),
-      ),
+    GStorage.localCache.put(
+      LocalCacheKey.localFollowDeletes,
+      jsonEncode({for (final e in _followDeletes.entries) '${e.key}': e.value}),
     );
   }
 
   static void _saveFavDeletes() {
-    _track(
-      GStorage.localCache.put(
-        LocalCacheKey.localFavDeletes,
-        jsonEncode({for (final e in _favDeletes.entries) e.key: e.value}),
-      ),
+    GStorage.localCache.put(
+      LocalCacheKey.localFavDeletes,
+      jsonEncode({for (final e in _favDeletes.entries) e.key: e.value}),
     );
   }
 
@@ -190,7 +164,7 @@ class LocalLibrary {
     _ensureLoaded();
     final exists = _follows.containsKey(item.mid);
     _follows[item.mid] = item;
-    _track(_followBox.put(item.mid, item.toMap()));
+    _followBox.put(item.mid, item.toMap());
     if (_followDeletes.remove(item.mid) != null) {
       _saveFollowDeletes();
     }
@@ -211,7 +185,7 @@ class LocalLibrary {
       _followDeletes[mid] = DateTime.now().millisecondsSinceEpoch;
       _saveFollowDeletes();
     }
-    _track(_followBox.delete(mid));
+    _followBox.delete(mid);
     followCount.value = _follows.length;
     return true;
   }
@@ -226,7 +200,7 @@ class LocalLibrary {
       _saveFollowDeletes();
     }
     _follows.clear();
-    _track(_followBox.clear());
+    _followBox.clear();
     followCount.value = 0;
   }
 
@@ -264,7 +238,7 @@ class LocalLibrary {
     _ensureLoaded();
     final exists = _favs.containsKey(item.key);
     _favs[item.key] = item;
-    _track(_favBox.put(item.key, item.toMap()));
+    _favBox.put(item.key, item.toMap());
     if (_favDeletes.remove(item.key) != null) {
       _saveFavDeletes();
     }
@@ -285,7 +259,7 @@ class LocalLibrary {
       _favDeletes[key] = DateTime.now().millisecondsSinceEpoch;
       _saveFavDeletes();
     }
-    _track(_favBox.delete(key));
+    _favBox.delete(key);
     favCount.value = _favs.length;
     return true;
   }
@@ -302,7 +276,7 @@ class LocalLibrary {
       }
       _saveFavDeletes();
       _favs.clear();
-      _track(_favBox.clear());
+      _favBox.clear();
     } else {
       final prefix = '${type.name}:';
       final boxKeys = _favBox.keys
@@ -315,7 +289,7 @@ class LocalLibrary {
       });
       _saveFavDeletes();
       for (final key in boxKeys) {
-        _track(_favBox.delete(key));
+        _favBox.delete(key);
       }
     }
     favCount.value = _favs.length;
@@ -395,9 +369,7 @@ class LocalLibrary {
         if (item.mid > 0) {
           _follows[item.mid] = item;
           changed = _followDeletes.remove(item.mid) != null || changed;
-          final put = _followBox.put(item.mid, item.toMap());
-          _track(put);
-          await put;
+          await _followBox.put(item.mid, item.toMap());
         }
       }
       if (changed) _saveFollowDeletes();
@@ -409,9 +381,7 @@ class LocalLibrary {
         if (item.oid > 0) {
           _favs[item.key] = item;
           changed = _favDeletes.remove(item.key) != null || changed;
-          final put = _favBox.put(item.key, item.toMap());
-          _track(put);
-          await put;
+          await _favBox.put(item.key, item.toMap());
         }
       }
       if (changed) _saveFavDeletes();

@@ -8,6 +8,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account_adapter.dart';
 import 'package:PiliPlus/utils/accounts/account_type_adapter.dart';
 import 'package:PiliPlus/utils/accounts/cookie_jar_adapter.dart';
+import 'package:PiliPlus/utils/durable_box.dart';
 import 'package:PiliPlus/utils/filter_settings_merge.dart';
 import 'package:PiliPlus/utils/local_field_codec.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
@@ -53,54 +54,54 @@ abstract final class GStorage {
         compactionStrategy: (int entries, int deletedEntries) {
           return deletedEntries > 2;
         },
-      ).then((res) => userInfo = res),
+      ).then((res) => userInfo = DurableBox(res)),
       // 本地缓存
       Hive.openBox(
         'localCache',
         compactionStrategy: (int entries, int deletedEntries) {
           return deletedEntries > 4;
         },
-      ).then((res) => localCache = res),
+      ).then((res) => localCache = DurableBox(res)),
       // 设置
-      Hive.openBox('setting').then((res) => setting = res),
+      Hive.openBox('setting').then((res) => setting = DurableBox(res)),
       // 搜索历史
       Hive.openBox(
         'historyWord',
         compactionStrategy: (int entries, int deletedEntries) {
           return deletedEntries > 10;
         },
-      ).then((res) => historyWord = res),
+      ).then((res) => historyWord = DurableBox(res)),
       // 视频设置
-      Hive.openBox('video').then((res) => video = res),
+      Hive.openBox('video').then((res) => video = DurableBox(res)),
       // 本地关注 / 本地收藏（未登录）
       Hive.openBox(
         'localFollow',
         compactionStrategy: (int entries, int deletedEntries) =>
             deletedEntries > 10,
-      ).then((res) => localFollow = res),
+      ).then((res) => localFollow = DurableBox(res)),
       Hive.openBox(
         'localFav',
         compactionStrategy: (int entries, int deletedEntries) =>
             deletedEntries > 10,
-      ).then((res) => localFav = res),
+      ).then((res) => localFav = DurableBox(res)),
       // 本地关注投稿缓存（未登录）
       Hive.openBox(
         'localFeed',
         compactionStrategy: (int entries, int deletedEntries) =>
             deletedEntries > 20,
-      ).then((res) => localFeed = res),
+      ).then((res) => localFeed = DurableBox(res)),
       // 本地观看记录（未登录）：只存本机，不进设置、不参与备份
       Hive.openBox(
         'localHistory',
         compactionStrategy: (int entries, int deletedEntries) =>
             deletedEntries > 10,
-      ).then((res) => localHistory = res),
+      ).then((res) => localHistory = DurableBox(res)),
       // 本地稍后再看（未登录）：只存本机，不进设置、不参与备份
       Hive.openBox(
         'localLater',
         compactionStrategy: (int entries, int deletedEntries) =>
             deletedEntries > 10,
-      ).then((res) => localLater = res),
+      ).then((res) => localLater = DurableBox(res)),
       Accounts.init(),
       Hive.openBox<int>(
         'watchProgress',
@@ -108,16 +109,18 @@ abstract final class GStorage {
         compactionStrategy: (entries, deletedEntries) {
           return deletedEntries > 4;
         },
-      ).then((res) => watchProgress = res),
+      ).then((res) => watchProgress = DurableBox(res)),
     ]);
 
     if (Pref.saveReply) {
-      reply = await Hive.openBox<Uint8List>(
-        'reply',
-        keyComparator: _intStrDescKeyComparator,
-        compactionStrategy: (entries, deletedEntries) {
-          return deletedEntries > 10;
-        },
+      reply = DurableBox(
+        await Hive.openBox<Uint8List>(
+          'reply',
+          keyComparator: _intStrDescKeyComparator,
+          compactionStrategy: (entries, deletedEntries) {
+            return deletedEntries > 10;
+          },
+        ),
       );
     } else {
       reply = null;
@@ -185,7 +188,11 @@ abstract final class GStorage {
       ..registerAdapter(RuleFilterAdapter());
   }
 
-  static Future<List<void>> compact() {
+  /// 等待所有写入 flush 落盘
+  static Future<void> flush() => DurableBox.flushPending();
+
+  static Future<List<void>> compact() async {
+    await flush();
     return Future.wait([
       userInfo.compact(),
       historyWord.compact(),
@@ -203,7 +210,8 @@ abstract final class GStorage {
     ]);
   }
 
-  static Future<List<void>> close() {
+  static Future<List<void>> close() async {
+    await flush();
     return Future.wait([
       userInfo.close(),
       historyWord.close(),
@@ -221,7 +229,8 @@ abstract final class GStorage {
     ]);
   }
 
-  static Future<List<void>> clear() {
+  static Future<List<void>> clear() async {
+    await flush();
     return Future.wait([
       userInfo.clear(),
       historyWord.clear(),
