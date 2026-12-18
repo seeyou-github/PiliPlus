@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/local_field_codec.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -270,12 +271,18 @@ class WebDav {
     final completer = Completer<void>();
     _uploadChain = _uploadChain.then((_) async {
       _uploading = true;
+      DebugLog.log(
+        'WebDav',
+        'uploadBackup START file=$fileName bytes=${bytes.length}',
+      );
       try {
         final client = await _connect();
         await client.mkdirAll(_folderPath);
         await client.write(_filePath(fileName), bytes);
+        DebugLog.log('WebDav', 'uploadBackup DONE file=$fileName');
         completer.complete();
       } catch (e, st) {
+        DebugLog.error('WebDav', 'uploadBackup FAILED file=$fileName', e, st);
         completer.completeError(e, st);
       } finally {
         _uploading = false;
@@ -323,6 +330,7 @@ class WebDav {
   /// 直接 GET 下载，绕过 `client.read()` 的 OPTIONS 预检（部分服务器会 301），
   /// 并放宽空闲超时，避免大文件被误判超时
   Future<Uint8List> downloadBackup(String name) async {
+    DebugLog.log('WebDav', 'downloadBackup START file=$name');
     final client = await _connect();
     final response = await client.c.req<dynamic>(
       client,
@@ -336,6 +344,10 @@ class WebDav {
       },
     );
     final status = response.statusCode ?? 0;
+    DebugLog.log(
+      'WebDav',
+      'downloadBackup response file=$name status=$status',
+    );
     if (status != 200) {
       if (status == 404) {
         throw const WebDavException('远端文件不存在（HTTP 404）', statusCode: 404);
@@ -343,8 +355,15 @@ class WebDav {
       throw WebDavException('下载失败：HTTP $status', statusCode: status);
     }
     final data = response.data;
-    if (data is Uint8List) return data;
-    if (data is List<int>) return Uint8List.fromList(data);
+    if (data is Uint8List) {
+      DebugLog.log('WebDav', 'downloadBackup DONE file=$name bytes=${data.length}');
+      return data;
+    }
+    if (data is List<int>) {
+      final bytes = Uint8List.fromList(data);
+      DebugLog.log('WebDav', 'downloadBackup DONE file=$name bytes=${bytes.length}');
+      return bytes;
+    }
     throw const WebDavException('下载失败：服务器没有返回数据');
   }
 
@@ -353,7 +372,11 @@ class WebDav {
     try {
       return await downloadBackup(name);
     } on WebDavException catch (e) {
-      if (e.statusCode == 404) return null;
+      if (e.statusCode == 404) {
+        DebugLog.log('WebDav', 'downloadIfExists file=$name not found (404)');
+        return null;
+      }
+      DebugLog.error('WebDav', 'downloadIfExists FAILED file=$name', e);
       rethrow;
     }
   }

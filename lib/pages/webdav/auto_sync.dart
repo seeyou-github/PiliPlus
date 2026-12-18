@@ -8,6 +8,7 @@ import 'package:PiliPlus/pages/webdav/feedback.dart';
 import 'package:PiliPlus/pages/webdav/sync_status.dart';
 import 'package:PiliPlus/pages/webdav/task_lock.dart';
 import 'package:PiliPlus/pages/webdav/webdav.dart';
+import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/local_blacklist.dart';
 import 'package:PiliPlus/utils/local_library.dart';
@@ -109,10 +110,19 @@ abstract final class WebDavAutoSync {
   }
 
   static void schedule({bool force = false}) {
-    if (_paused || _applying || !_enabled) return;
+    if (_paused || _applying || !_enabled) {
+      DebugLog.log(
+        'Sync',
+        'schedule SKIP paused=$_paused applying=$_applying enabled=$_enabled',
+      );
+      return;
+    }
     final now = DateTime.now();
     final ignoreBefore = _ignoreChangesBefore;
-    if (ignoreBefore != null && now.isBefore(ignoreBefore)) return;
+    if (ignoreBefore != null && now.isBefore(ignoreBefore)) {
+      DebugLog.log('Sync', 'schedule SKIP: in ignore window until $ignoreBefore');
+      return;
+    }
 
     var delay = _debounce;
     final last = _lastSyncAt;
@@ -122,19 +132,32 @@ abstract final class WebDavAutoSync {
         delay = earliest.difference(now);
       }
     }
+    DebugLog.log(
+      'Sync',
+      'schedule force=$force lastSyncAt=$last delay=${delay.inSeconds}s',
+    );
     _timer?.cancel();
     _timer = Timer(delay, _run);
   }
 
   static Future<void> _run() async {
     _timer = null;
-    if (_paused || !_enabled) return;
+    if (_paused || !_enabled) {
+      DebugLog.log('Sync', '_run SKIP paused=$_paused enabled=$_enabled');
+      return;
+    }
     if (_running) {
       // 上一次同步尚未结束，稍后重试，避免丢弃这次变更
+      DebugLog.log('Sync', '_run BUSY: previous sync still running');
       _timer = Timer(_debounce, _run);
       return;
     }
+    DebugLog.log('Sync', '_run START automatic');
     final result = await _sync(automatic: true);
+    DebugLog.log(
+      'Sync',
+      '_run RESULT outcome=${result.outcome} message=${result.message}',
+    );
     if (result.outcome == WebDavSyncOutcome.success) {
       SmartDialog.showToast('自动同步成功');
     } else if (result.outcome == WebDavSyncOutcome.failure) {
@@ -144,13 +167,20 @@ abstract final class WebDavAutoSync {
 
   /// 手动「立即同步」：不受自动同步开关、防抖与最小间隔限制
   static Future<WebDavSyncResult> syncNow() async {
+    DebugLog.log(
+      'Sync',
+      'syncNow START paused=$_paused running=$_running configured=${WebDav().isConfigured}',
+    );
     if (_paused) {
+      DebugLog.log('Sync', 'syncNow SKIP: paused (restoring backup)');
       return const WebDavSyncResult.skipped('正在恢复备份，请稍后再试');
     }
     if (!WebDav().isConfigured) {
+      DebugLog.log('Sync', 'syncNow SKIP: webdav not configured');
       return const WebDavSyncResult.failure('请先在「设置 - 备份还原」中配置 WebDAV 地址');
     }
     if (_running) {
+      DebugLog.log('Sync', 'syncNow SKIP: sync already running');
       return const WebDavSyncResult.skipped('同步进行中，请稍候');
     }
     return _sync(automatic: false);
@@ -169,36 +199,70 @@ abstract final class WebDavAutoSync {
     } finally {
       _running = false;
       WebDavTaskCenter.finish(task);
+      DebugLog.log('Sync', '_sync finished automatic=$automatic');
     }
   }
 
   static Future<WebDavSyncResult> _perform({required bool automatic}) async {
+    DebugLog.log(
+      'Sync',
+      '_perform START automatic=$automatic paused=$_paused enabled=$_enabled '
+          'restoreBasis=$_restoreBasis ignoreBefore=$_ignoreChangesBefore',
+    );
     try {
       // 排队期间可能进入恢复备份流程，拿到锁后再确认一次
       if (_paused || (automatic && !_enabled)) {
+        DebugLog.log(
+          'Sync',
+          '_perform SKIP before start paused=$_paused enabled=$_enabled',
+        );
         return const WebDavSyncResult.skipped();
       }
       final baseline = _SyncState.load();
+      DebugLog.log(
+        'Sync',
+        'baseline local cache=${baseline == null ? 'null' : baseline.summary()}',
+      );
 
       // 先拉取远端，再读取本机数据，避免下载期间的本机修改被旧快照覆盖
       final bytes = await WebDav().downloadIfExists(WebDav.syncFileName);
       if (_paused || (automatic && !_enabled)) {
+        DebugLog.log(
+          'Sync',
+          '_perform SKIP after download paused=$_paused enabled=$_enabled',
+        );
         return const WebDavSyncResult.skipped();
       }
       final remote = bytes == null ? null : _SyncState.decode(bytes);
+      DebugLog.log(
+        'Sync',
+        'remote bytes=${bytes?.length ?? 0} '
+            '${remote == null ? 'null (no remote file)' : remote.summary()}',
+      );
 
       final now = DateTime.now().millisecondsSinceEpoch;
       final pendingFollowDeletes = LocalLibrary.pendingFollowDeletes;
       final pendingFavDeletes = LocalLibrary.pendingFavDeletes;
+      DebugLog.log(
+        'Sync',
+        'now=$now pendingFollowDeletes=$pendingFollowDeletes '
+            'pendingFavDeletes=$pendingFavDeletes',
+      );
       final local = _SyncState.fromLocal(
         baseline,
         now: now,
         restoreBasis: _restoreBasis,
       );
+      DebugLog.log('Sync', 'local state=${local.summary()}');
       final merged = _SyncState.merge(local, remote);
+      DebugLog.log('Sync', 'merged before prune=${merged.summary()}');
       merged.prune(now - _tombstoneTtlMs);
+      DebugLog.log('Sync', 'merged after prune=${merged.summary()}');
 
-      if (_paused) return const WebDavSyncResult.skipped();
+      if (_paused) {
+        DebugLog.log('Sync', '_perform SKIP before apply: paused');
+        return const WebDavSyncResult.skipped();
+      }
       _applying = true;
       try {
         merged.applyToLocal();
@@ -206,21 +270,71 @@ abstract final class WebDavAutoSync {
         _applying = false;
         _ignoreChangesBefore = DateTime.now().add(_ignoreWindow);
       }
+      DebugLog.log(
+        'Sync',
+        'applyToLocal DONE follows=${LocalLibrary.follows.map((e) => e.mid).toList()} '
+            'favs=${LocalLibrary.favs.map((e) => e.key).toList()}',
+      );
 
       await merged.save();
+      DebugLog.log('Sync', 'save baseline to localCache DONE');
       _restoreBasis = null;
 
       if (remote == null || !merged.sameAs(remote)) {
-        await WebDav().uploadBackup(merged.encode(), WebDav.syncFileName);
+        final uploadBytes = merged.encode();
+        DebugLog.log(
+          'Sync',
+          'uploadBackup START bytes=${uploadBytes.length} remoteNull=${remote == null}',
+        );
+        await WebDav().uploadBackup(uploadBytes, WebDav.syncFileName);
+        DebugLog.log('Sync', 'uploadBackup DONE');
+      } else {
+        DebugLog.log('Sync', 'uploadBackup SKIP: merged same as remote');
       }
       // 远端已写入墓碑后再确认删除记录，失败时下次同步仍可重试
-      LocalLibrary.ackPendingDeletes(
-        follows: pendingFollowDeletes,
-        favs: pendingFavDeletes,
+      final confirmedFollowDeletes = <int, int>{};
+      final revivedFollows = <int>{};
+      for (final entry in pendingFollowDeletes.entries) {
+        final record = merged.follows['${entry.key}'];
+        if (record != null && !record.deleted) {
+          revivedFollows.add(entry.key);
+        } else {
+          confirmedFollowDeletes[entry.key] = entry.value;
+        }
+      }
+      final confirmedFavDeletes = <String, int>{};
+      final revivedFavs = <String>{};
+      for (final entry in pendingFavDeletes.entries) {
+        final record = merged.favs[entry.key];
+        if (record != null && !record.deleted) {
+          revivedFavs.add(entry.key);
+        } else {
+          confirmedFavDeletes[entry.key] = entry.value;
+        }
+      }
+      DebugLog.log(
+        'Sync',
+        'ack pending deletes: confirmedFollows=$confirmedFollowDeletes '
+            'revivedFollows=$revivedFollows '
+            'confirmedFavs=$confirmedFavDeletes revivedFavs=$revivedFavs',
       );
+      LocalLibrary.ackPendingDeletes(
+        follows: confirmedFollowDeletes,
+        favs: confirmedFavDeletes,
+        revivedFollows: revivedFollows,
+        revivedFavs: revivedFavs,
+      );
+      DebugLog.log('Sync', 'ackPendingDeletes DONE');
       _lastSyncAt = DateTime.now();
+      DebugLog.log('Sync', '_perform SUCCESS');
       return const WebDavSyncResult.success();
-    } catch (e) {
+    } catch (e, st) {
+      DebugLog.error(
+        'Sync',
+        '_perform FAILED automatic=$automatic',
+        e,
+        st,
+      );
       debugPrint('[WebDavAutoSync] 同步失败: $e');
       return WebDavSyncResult.failure(describeWebDavError(e));
     }
@@ -307,6 +421,23 @@ class _SyncState {
 
   /// 直播分类（全部分类缓存 + 固定分类），固定单条记录
   final Map<String, _Record> liveCats;
+
+  /// 日志用摘要：列出各集合的键、状态与时间戳
+  String summary() {
+    String part(String label, Map<String, _Record> map) {
+      if (map.isEmpty) return '$label=[]';
+      final items = [
+        for (final e in map.entries)
+          '${e.key}=${e.value.deleted ? 'DEL' : 'OK'}@${e.value.updatedAt}'
+              '${e.value.data?['name'] is String ? '(${e.value.data!['name']})' : ''}',
+      ];
+      return '$label=[${items.join(', ')}]';
+    }
+
+    return '${part('follows', follows)} ${part('favs', favs)} '
+        '${part('blackMids', blackMids)} ${part('blackNames', blackNames)} '
+        '${part('cats', cats)} ${part('liveCats', liveCats)}';
+  }
 
   static _SyncState? load() {
     final raw = GStorage.localCache.get(LocalCacheKey.webdavSyncState);
@@ -504,12 +635,29 @@ class _SyncState {
       final key = '${entry.key}';
       final current = target[key];
       // 本机仍有该项说明已重新关注 / 收藏，交给正常的新增流程处理
-      if (current != null && !current.deleted) continue;
+      if (current != null && !current.deleted) {
+        DebugLog.log(
+          'Sync',
+          '_applyPendingDeletes key=$key del=${entry.value} SKIP: '
+              'local still has record ${current.deleted ? 'DEL' : 'OK'}@${current.updatedAt}',
+        );
+        continue;
+      }
       if (current != null &&
           current.deleted &&
           current.updatedAt >= entry.value) {
+        DebugLog.log(
+          'Sync',
+          '_applyPendingDeletes key=$key del=${entry.value} SKIP: '
+              'tombstone already newer ${current.updatedAt}',
+        );
         continue;
       }
+      DebugLog.log(
+        'Sync',
+        '_applyPendingDeletes key=$key del=${entry.value} -> WRITE_TOMBSTONE '
+            '(current=${current == null ? 'null' : '${current.deleted ? 'DEL' : 'OK'}@${current.updatedAt}'})',
+      );
       target[key] = _Record(updatedAt: entry.value, deleted: true);
     }
   }
@@ -600,7 +748,18 @@ class _SyncState {
       final current = currentFollows[entry.key];
       if (record.deleted) {
         if (current != null) {
+          DebugLog.log(
+            'Sync',
+            'applyToLocal follow mid=${entry.key} remote DEL@${record.updatedAt} '
+                '-> unfollow local',
+          );
           LocalLibrary.unfollow(current.mid, recordDeletion: false);
+        } else {
+          DebugLog.log(
+            'Sync',
+            'applyToLocal follow mid=${entry.key} remote DEL@${record.updatedAt} '
+                '-> already absent locally',
+          );
         }
         continue;
       }
@@ -608,7 +767,14 @@ class _SyncState {
       if (data == null) continue;
       if (current != null && mapEquals(current.toMap(), data)) continue;
       final item = LocalFollowItem.fromMap(entry.key, data);
-      if (item.mid > 0) LocalLibrary.follow(item);
+      if (item.mid > 0) {
+        DebugLog.log(
+          'Sync',
+          'applyToLocal follow mid=${entry.key} remote OK@${record.updatedAt} '
+              '-> write local (current=${current == null ? 'null' : 'changed'})',
+        );
+        LocalLibrary.follow(item);
+      }
     }
 
     final currentFavs = {for (final item in LocalLibrary.favs) item.key: item};
@@ -617,10 +783,21 @@ class _SyncState {
       final current = currentFavs[entry.key];
       if (record.deleted) {
         if (current != null) {
+          DebugLog.log(
+            'Sync',
+            'applyToLocal fav key=${entry.key} remote DEL@${record.updatedAt} '
+                '-> remove local',
+          );
           LocalLibrary.removeFav(
             current.type,
             current.oid,
             recordDeletion: false,
+          );
+        } else {
+          DebugLog.log(
+            'Sync',
+            'applyToLocal fav key=${entry.key} remote DEL@${record.updatedAt} '
+                '-> already absent locally',
           );
         }
         continue;
@@ -629,7 +806,14 @@ class _SyncState {
       if (data == null) continue;
       if (current != null && mapEquals(current.toMap(), data)) continue;
       final item = LocalFavItem.fromMap(entry.key, data);
-      if (item.oid > 0) LocalLibrary.addFav(item);
+      if (item.oid > 0) {
+        DebugLog.log(
+          'Sync',
+          'applyToLocal fav key=${entry.key} remote OK@${record.updatedAt} '
+              '-> write local (current=${current == null ? 'null' : 'changed'})',
+        );
+        LocalLibrary.addFav(item);
+      }
     }
 
     final mids = <int>{};

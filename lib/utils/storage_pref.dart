@@ -687,6 +687,13 @@ abstract final class Pref {
   static bool get enableLog =>
       _setting.get(SettingBoxKey.enableLog, defaultValue: false);
 
+  /// 详细调试日志开关：默认关闭，开启后仅在终端输出本地关注与同步链路日志
+  static bool get enableDebugLog =>
+      _setting.get(SettingBoxKey.enableDebugLog, defaultValue: false);
+
+  static set enableDebugLog(bool value) =>
+      _setting.put(SettingBoxKey.enableDebugLog, value);
+
   static bool get disableAudioCDN =>
       _setting.get(SettingBoxKey.disableAudioCDN, defaultValue: false);
 

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/local/local_follow_item.dart';
+import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/local_library.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
@@ -18,9 +19,18 @@ abstract final class LocalFollowAction {
   }) {
     if (!LocalLibrary.isGuest) return false;
     final id = mid is int ? mid : int.tryParse('$mid');
+    DebugLog.log(
+      'LocalFollowAction',
+      'handle mid=$mid parsedId=$id name=$name isFollow=$isFollow '
+          'guest=${LocalLibrary.isGuest}',
+    );
     if (id == null || id <= 0) return false;
     if (isFollow) {
-      LocalLibrary.unfollow(id);
+      final removed = LocalLibrary.unfollow(id);
+      DebugLog.log(
+        'LocalFollowAction',
+        'handle mid=$id -> LocalLibrary.unfollow removed=$removed',
+      );
       SmartDialog.showToast('已取消本地关注');
       onChanged?.call(0);
     } else {
@@ -33,6 +43,7 @@ abstract final class LocalFollowAction {
           addTime: DateTime.now().millisecondsSinceEpoch,
         ),
       );
+      DebugLog.log('LocalFollowAction', 'handle mid=$id -> LocalLibrary.follow');
       SmartDialog.showToast('已本地关注');
       onChanged?.call(1);
     }
@@ -40,7 +51,14 @@ abstract final class LocalFollowAction {
   }
 
   /// 本地关注状态对应的 attribute 值（0 未关注 / 1 已关注），未登录且已本地关注时使用
-  static int localAttribute(int? mid) => LocalLibrary.isFollowing(mid) ? 1 : 0;
+  static int localAttribute(int? mid) {
+    final following = LocalLibrary.isFollowing(mid);
+    DebugLog.log(
+      'LocalFollowAction',
+      'localAttribute mid=$mid following=$following',
+    );
+    return following ? 1 : 0;
+  }
 
   /// 补全已存在条目的昵称/头像（例如先只拿到 mid 的情况）
   static void touch(int? mid, {String? name, String? face, String? sign}) {

@@ -13,9 +13,11 @@ import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/update.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -38,6 +40,8 @@ class _AboutPageState extends State<AboutPage> {
   RxString cacheSize = ''.obs;
 
   late int _pressCount = 0;
+
+  late bool _debugLog = Pref.enableDebugLog;
 
   @override
   void initState() {
@@ -182,6 +186,20 @@ Commit Hash: ${BuildConfig.commitHash}''',
             leading: const Icon(Icons.feedback_outlined),
             title: const Text('问题反馈'),
             trailing: Icon(Icons.arrow_forward, size: 16, color: outline),
+          ),
+          SwitchListTile(
+            value: _debugLog,
+            onChanged: (value) {
+              setState(() => _debugLog = value);
+              Pref.enableDebugLog = value;
+              DebugLog.log('Settings', 'enableDebugLog=$value');
+            },
+            secondary: const Icon(Icons.terminal),
+            title: const Text('详细日志'),
+            subtitle: Text(
+              '开启后在终端输出本地关注与同步调试日志（默认关闭）',
+              style: subTitleStyle,
+            ),
           ),
           ListTile(
             onTap: () => Get.toNamed('/logs'),

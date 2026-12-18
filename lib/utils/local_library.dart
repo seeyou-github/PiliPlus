@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:PiliPlus/models/local/local_fav_item.dart';
 import 'package:PiliPlus/models/local/local_follow_item.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:get/get.dart';
@@ -46,30 +47,70 @@ class LocalLibrary {
   static Box<dynamic> get _followBox => GStorage.localFollow;
   static Box<dynamic> get _favBox => GStorage.localFav;
 
+  static List<String> _followItems() => [
+    for (final e in _follows.entries) '${e.key}(add=${e.value.addTime})',
+  ];
+
+  static List<String> _favItems() => [
+    for (final e in _favs.entries) '${e.key}(add=${e.value.addTime})',
+  ];
+
+  static List<String> _followDeleteItems() => [
+    for (final e in _followDeletes.entries) '${e.key}(del=${e.value})',
+  ];
+
+  static List<String> _favDeleteItems() => [
+    for (final e in _favDeletes.entries) '${e.key}(del=${e.value})',
+  ];
+
+  static void _logState(String tag, String message) {
+    if (!DebugLog.enabled) return;
+    DebugLog.log('LocalLibrary', '$tag $message');
+    DebugLog.logItems('LocalLibrary', '$tag follows', _followItems());
+    DebugLog.logItems('LocalLibrary', '$tag followDeletes', _followDeleteItems());
+    DebugLog.logItems('LocalLibrary', '$tag favs', _favItems());
+    DebugLog.logItems('LocalLibrary', '$tag favDeletes', _favDeleteItems());
+  }
+
   /// 预加载（应用启动时调用，保证计数正确）
   static void ensureLoaded() => _ensureLoaded();
 
   static void _ensureLoaded() {
     if (_loaded) return;
     _loaded = true;
-    for (final entry in _followBox.toMap().entries) {
+    final followBoxRaw = _followBox.toMap();
+    final favBoxRaw = _favBox.toMap();
+    final rawFollowDeletes = GStorage.localCache.get(
+      LocalCacheKey.localFollowDeletes,
+    );
+    final rawFavDeletes = GStorage.localCache.get(
+      LocalCacheKey.localFavDeletes,
+    );
+    DebugLog.log(
+      'LocalLibrary',
+      'load START guest=$isGuest followBoxKeys=${followBoxRaw.keys.toList()} '
+          'followBoxAddTimes=${[
+            for (final e in followBoxRaw.entries)
+              '${e.key}(add=${(e.value is Map ? e.value['addTime'] : null)})',
+          ]} favBoxKeys=${favBoxRaw.keys.toList()} '
+          'rawFollowDeletes=$rawFollowDeletes rawFavDeletes=$rawFavDeletes',
+    );
+    for (final entry in followBoxRaw.entries) {
       final item = LocalFollowItem.fromMap(entry.key, entry.value);
       if (item.mid > 0) _follows[item.mid] = item;
     }
-    for (final entry in _favBox.toMap().entries) {
+    for (final entry in favBoxRaw.entries) {
       final item = LocalFavItem.fromMap(entry.key, entry.value);
       if (item.oid > 0) _favs[item.key] = item;
     }
-    for (final entry in _decodeDeletes(
-      GStorage.localCache.get(LocalCacheKey.localFollowDeletes),
-    ).entries) {
+    for (final entry in _decodeDeletes(rawFollowDeletes).entries) {
       final mid = int.tryParse(entry.key);
       if (mid != null && mid > 0) _followDeletes[mid] = entry.value;
     }
-    _favDeletes.addAll(
-      _decodeDeletes(GStorage.localCache.get(LocalCacheKey.localFavDeletes)),
-    );
+    _favDeletes.addAll(_decodeDeletes(rawFavDeletes));
+    _logState('load BEFORE_RECONCILE', 'follows=${_follows.length} favs=${_favs.length}');
     _reconcileDeletes();
+    _logState('load DONE', 'follows=${_follows.length} favs=${_favs.length}');
     followCount.value = _follows.length;
     favCount.value = _favs.length;
   }
@@ -83,11 +124,28 @@ class LocalLibrary {
       var changedDeletes = false;
       for (final entry in _followDeletes.entries.toList()) {
         final item = _follows[entry.key];
-        if (item == null) continue;
+        if (item == null) {
+          DebugLog.log(
+            'LocalLibrary',
+            'reconcile follow mid=${entry.key} del=${entry.value} '
+                'local=null -> keep delete record',
+          );
+          continue;
+        }
         if (entry.value >= item.addTime) {
+          DebugLog.log(
+            'LocalLibrary',
+            'reconcile follow mid=${entry.key} del=${entry.value} '
+                'addTime=${item.addTime} -> REMOVE_LOCAL',
+          );
           _follows.remove(entry.key);
           _followBox.delete(entry.key);
         } else {
+          DebugLog.log(
+            'LocalLibrary',
+            'reconcile follow mid=${entry.key} del=${entry.value} '
+                'addTime=${item.addTime} -> DROP_STALE_DELETE',
+          );
           _followDeletes.remove(entry.key);
           changedDeletes = true;
         }
@@ -98,11 +156,28 @@ class LocalLibrary {
       var changedDeletes = false;
       for (final entry in _favDeletes.entries.toList()) {
         final item = _favs[entry.key];
-        if (item == null) continue;
+        if (item == null) {
+          DebugLog.log(
+            'LocalLibrary',
+            'reconcile fav key=${entry.key} del=${entry.value} '
+                'local=null -> keep delete record',
+          );
+          continue;
+        }
         if (entry.value >= item.addTime) {
+          DebugLog.log(
+            'LocalLibrary',
+            'reconcile fav key=${entry.key} del=${entry.value} '
+                'addTime=${item.addTime} -> REMOVE_LOCAL',
+          );
           _favs.remove(entry.key);
           _favBox.delete(entry.key);
         } else {
+          DebugLog.log(
+            'LocalLibrary',
+            'reconcile fav key=${entry.key} del=${entry.value} '
+                'addTime=${item.addTime} -> DROP_STALE_DELETE',
+          );
           _favDeletes.remove(entry.key);
           changedDeletes = true;
         }
@@ -128,17 +203,31 @@ class LocalLibrary {
   }
 
   static void _saveFollowDeletes() {
-    GStorage.localCache.put(
-      LocalCacheKey.localFollowDeletes,
-      jsonEncode({for (final e in _followDeletes.entries) '${e.key}': e.value}),
-    );
+    final raw = jsonEncode({
+      for (final e in _followDeletes.entries) '${e.key}': e.value,
+    });
+    DebugLog.log('LocalLibrary', 'saveFollowDeletes -> $raw');
+    GStorage.localCache
+        .put(LocalCacheKey.localFollowDeletes, raw)
+        .then(
+          (_) => DebugLog.log('LocalLibrary', 'saveFollowDeletes FLUSHED'),
+          onError: (Object e) =>
+              DebugLog.error('LocalLibrary', 'saveFollowDeletes failed', e),
+        );
   }
 
   static void _saveFavDeletes() {
-    GStorage.localCache.put(
-      LocalCacheKey.localFavDeletes,
-      jsonEncode({for (final e in _favDeletes.entries) e.key: e.value}),
-    );
+    final raw = jsonEncode({
+      for (final e in _favDeletes.entries) e.key: e.value,
+    });
+    DebugLog.log('LocalLibrary', 'saveFavDeletes -> $raw');
+    GStorage.localCache
+        .put(LocalCacheKey.localFavDeletes, raw)
+        .then(
+          (_) => DebugLog.log('LocalLibrary', 'saveFavDeletes FLUSHED'),
+          onError: (Object e) =>
+              DebugLog.error('LocalLibrary', 'saveFavDeletes failed', e),
+        );
   }
 
   // ---------------- 本地关注 ----------------
@@ -164,11 +253,25 @@ class LocalLibrary {
     _ensureLoaded();
     final exists = _follows.containsKey(item.mid);
     _follows[item.mid] = item;
-    _followBox.put(item.mid, item.toMap());
-    if (_followDeletes.remove(item.mid) != null) {
+    final clearedDelete = _followDeletes.remove(item.mid) != null;
+    DebugLog.log(
+      'LocalLibrary',
+      'follow mid=${item.mid} name=${item.name} addTime=${item.addTime} '
+          'existed=$exists clearedDelete=$clearedDelete',
+    );
+    _followBox.put(item.mid, item.toMap()).then(
+      (_) => DebugLog.log(
+        'LocalLibrary',
+        'followBox.put(${item.mid}) FLUSHED contains=${_followBox.containsKey(item.mid)}',
+      ),
+      onError: (Object e) =>
+          DebugLog.error('LocalLibrary', 'followBox.put(${item.mid}) failed', e),
+    );
+    if (clearedDelete) {
       _saveFollowDeletes();
     }
     followCount.value = _follows.length;
+    _logState('after follow(${item.mid})', 'follows=${_follows.length}');
     return !exists;
   }
 
@@ -178,20 +281,46 @@ class LocalLibrary {
   /// 同步写回远端删除时应传 false，避免把远端墓碑当成新的本地删除再上传。
   static bool unfollow(int mid, {bool recordDeletion = true}) {
     _ensureLoaded();
-    if (_follows.remove(mid) == null) return false;
+    final had = _follows.containsKey(mid);
+    if (!had) {
+      DebugLog.log(
+        'LocalLibrary',
+        'unfollow mid=$mid recordDeletion=$recordDeletion SKIP: '
+            'not in memory follows=${_followItems()}',
+      );
+      return false;
+    }
+    _follows.remove(mid);
     // 先记录待同步删除再删条目：即使进程在两次写盘之间被终止，
     // 启动时也能依据删除记录补删本地条目
     if (recordDeletion) {
       _followDeletes[mid] = DateTime.now().millisecondsSinceEpoch;
       _saveFollowDeletes();
     }
-    _followBox.delete(mid);
+    DebugLog.log(
+      'LocalLibrary',
+      'unfollow mid=$mid recordDeletion=$recordDeletion deleteTs=${_followDeletes[mid]} '
+          'boxContainsBeforeDelete=${_followBox.containsKey(mid)}',
+    );
+    _followBox.delete(mid).then(
+      (_) => DebugLog.log(
+        'LocalLibrary',
+        'followBox.delete($mid) FLUSHED contains=${_followBox.containsKey(mid)}',
+      ),
+      onError: (Object e) =>
+          DebugLog.error('LocalLibrary', 'followBox.delete($mid) failed', e),
+    );
     followCount.value = _follows.length;
+    _logState('after unfollow($mid)', 'follows=${_follows.length}');
     return true;
   }
 
   static void clearFollows() {
     _ensureLoaded();
+    DebugLog.log(
+      'LocalLibrary',
+      'clearFollows before follows=${_followItems()}',
+    );
     if (_follows.isNotEmpty) {
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final mid in _follows.keys) {
@@ -202,6 +331,7 @@ class LocalLibrary {
     _follows.clear();
     _followBox.clear();
     followCount.value = 0;
+    _logState('after clearFollows', 'follows=0');
   }
 
   // ---------------- 本地收藏 ----------------
@@ -238,11 +368,25 @@ class LocalLibrary {
     _ensureLoaded();
     final exists = _favs.containsKey(item.key);
     _favs[item.key] = item;
-    _favBox.put(item.key, item.toMap());
-    if (_favDeletes.remove(item.key) != null) {
+    final clearedDelete = _favDeletes.remove(item.key) != null;
+    DebugLog.log(
+      'LocalLibrary',
+      'addFav key=${item.key} addTime=${item.addTime} existed=$exists '
+          'clearedDelete=$clearedDelete',
+    );
+    _favBox.put(item.key, item.toMap()).then(
+      (_) => DebugLog.log(
+        'LocalLibrary',
+        'favBox.put(${item.key}) FLUSHED contains=${_favBox.containsKey(item.key)}',
+      ),
+      onError: (Object e) =>
+          DebugLog.error('LocalLibrary', 'favBox.put(${item.key}) failed', e),
+    );
+    if (clearedDelete) {
       _saveFavDeletes();
     }
     favCount.value = _favs.length;
+    _logState('after addFav(${item.key})', 'favs=${_favs.length}');
     return !exists;
   }
 
@@ -254,13 +398,34 @@ class LocalLibrary {
   }) {
     _ensureLoaded();
     final key = '${type.name}:$oid';
-    if (_favs.remove(key) == null) return false;
+    if (!_favs.containsKey(key)) {
+      DebugLog.log(
+        'LocalLibrary',
+        'removeFav key=$key recordDeletion=$recordDeletion SKIP: '
+            'not in memory favs=${_favItems()}',
+      );
+      return false;
+    }
+    _favs.remove(key);
     if (recordDeletion) {
       _favDeletes[key] = DateTime.now().millisecondsSinceEpoch;
       _saveFavDeletes();
     }
-    _favBox.delete(key);
+    DebugLog.log(
+      'LocalLibrary',
+      'removeFav key=$key recordDeletion=$recordDeletion '
+          'deleteTs=${_favDeletes[key]} boxContainsBeforeDelete=${_favBox.containsKey(key)}',
+    );
+    _favBox.delete(key).then(
+      (_) => DebugLog.log(
+        'LocalLibrary',
+        'favBox.delete($key) FLUSHED contains=${_favBox.containsKey(key)}',
+      ),
+      onError: (Object e) =>
+          DebugLog.error('LocalLibrary', 'favBox.delete($key) failed', e),
+    );
     favCount.value = _favs.length;
+    _logState('after removeFav($key)', 'favs=${_favs.length}');
     return true;
   }
 
@@ -269,6 +434,10 @@ class LocalLibrary {
 
   static void clearFavs([LocalFavType? type]) {
     _ensureLoaded();
+    DebugLog.log(
+      'LocalLibrary',
+      'clearFavs type=$type before favs=${_favItems()}',
+    );
     final now = DateTime.now().millisecondsSinceEpoch;
     if (type == null) {
       for (final key in _favs.keys) {
@@ -293,6 +462,7 @@ class LocalLibrary {
       }
     }
     favCount.value = _favs.length;
+    _logState('after clearFavs($type)', 'favs=${_favs.length}');
   }
 
   // ---------------- 待同步删除记录 ----------------
@@ -309,37 +479,85 @@ class LocalLibrary {
     return Map<String, int>.unmodifiable(_favDeletes);
   }
 
-  /// 同步成功写入远端后确认删除记录已处理
+  /// 同步成功写入远端后记录删除确认结果
   ///
-  /// 只清除与 [follows] / [favs] 中记录时间一致、且期间未重新关注 / 收藏的项。
+  /// [follows] / [favs]：同步结果仍为墓碑的删除记录，保留不清理，作为本地
+  /// 对账依据（即使条目写盘丢失，重启时 [_reconcileDeletes] 仍能补删；
+  /// 重复同步生成时间戳相同的墓碑不会重复上传）。
+  /// [revivedFollows] / [revivedFavs]：云端存在更新的「未删除」记录并已写回
+  /// 本地的条目，删除记录作废并清除。
   static void ackPendingDeletes({
     Map<int, int>? follows,
     Map<String, int>? favs,
+    Set<int>? revivedFollows,
+    Set<String>? revivedFavs,
   }) {
     _ensureLoaded();
-    var followChanged = false;
-    if (follows != null) {
-      for (final entry in follows.entries) {
-        if (_follows.containsKey(entry.key)) continue;
-        if (_followDeletes[entry.key] == entry.value) {
-          _followDeletes.remove(entry.key);
-          followChanged = true;
+    DebugLog.log(
+      'LocalLibrary',
+      'ackPendingDeletes follows=$follows favs=$favs '
+          'revivedFollows=$revivedFollows revivedFavs=$revivedFavs '
+          'memoryFollows=${_followItems()} memoryFavs=${_favItems()}',
+    );
+    for (final entry in (follows ?? const <int, int>{}).entries) {
+      final inMemory = _follows.containsKey(entry.key);
+      final inBox = _followBox.containsKey(entry.key);
+      if (inMemory || inBox) {
+        DebugLog.log(
+          'LocalLibrary',
+          'ackPendingDeletes follow mid=${entry.key} STILL_LOCAL '
+              'inMemory=$inMemory inBox=$inBox -> remove local & keep record',
+        );
+        if (inMemory) {
+          _follows.remove(entry.key);
+          followCount.value = _follows.length;
+        }
+        if (inBox) {
+          _followBox.delete(entry.key);
         }
       }
     }
-    if (followChanged) _saveFollowDeletes();
-
-    var favChanged = false;
-    if (favs != null) {
-      for (final entry in favs.entries) {
-        if (_favs.containsKey(entry.key)) continue;
-        if (_favDeletes[entry.key] == entry.value) {
-          _favDeletes.remove(entry.key);
-          favChanged = true;
+    for (final entry in (favs ?? const <String, int>{}).entries) {
+      final inMemory = _favs.containsKey(entry.key);
+      final inBox = _favBox.containsKey(entry.key);
+      if (inMemory || inBox) {
+        DebugLog.log(
+          'LocalLibrary',
+          'ackPendingDeletes fav key=${entry.key} STILL_LOCAL '
+              'inMemory=$inMemory inBox=$inBox -> remove local & keep record',
+        );
+        if (inMemory) {
+          _favs.remove(entry.key);
+          favCount.value = _favs.length;
+        }
+        if (inBox) {
+          _favBox.delete(entry.key);
         }
       }
     }
-    if (favChanged) _saveFavDeletes();
+    var changedFollowDeletes = false;
+    for (final mid in revivedFollows ?? const <int>{}) {
+      if (_followDeletes.remove(mid) != null) {
+        DebugLog.log(
+          'LocalLibrary',
+          'ackPendingDeletes follow mid=$mid REVIVED by remote -> drop delete record',
+        );
+        changedFollowDeletes = true;
+      }
+    }
+    if (changedFollowDeletes) _saveFollowDeletes();
+    var changedFavDeletes = false;
+    for (final key in revivedFavs ?? const <String>{}) {
+      if (_favDeletes.remove(key) != null) {
+        DebugLog.log(
+          'LocalLibrary',
+          'ackPendingDeletes fav key=$key REVIVED by remote -> drop delete record',
+        );
+        changedFavDeletes = true;
+      }
+    }
+    if (changedFavDeletes) _saveFavDeletes();
+    _logState('after ackPendingDeletes', 'follows=${_follows.length}');
   }
 
   // ---------------- 导入 / 导出 ----------------
@@ -361,6 +579,11 @@ class LocalLibrary {
     if (json is! Map) return;
     final follows = json['follows'];
     final favs = json['favs'];
+    DebugLog.log(
+      'LocalLibrary',
+      'importJson follows=${follows is List ? follows.length : follows} '
+          'favs=${favs is List ? favs.length : favs}',
+    );
 
     if (follows is List) {
       var changed = false;
@@ -388,5 +611,6 @@ class LocalLibrary {
     }
     followCount.value = _follows.length;
     favCount.value = _favs.length;
+    _logState('after importJson', 'follows=${_follows.length} favs=${_favs.length}');
   }
 }
