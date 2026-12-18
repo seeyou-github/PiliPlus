@@ -139,7 +139,6 @@ abstract final class SettingBoxKey {
       optTabletNav = 'optTabletNav',
       banWordForDyn = 'banWordForDyn',
       enableLog = 'enableLog',
-      enableDebugLog = 'enableDebugLog',
       memberTab = 'memberTab',
       dynamicDetailRatio = 'dynamicDetailRatio',
       directExitOnBack = 'directExitOnBack',

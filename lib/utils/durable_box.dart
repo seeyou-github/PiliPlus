@@ -1,4 +1,3 @@
-import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:hive_ce/hive.dart';
 
 /// 写穿 Box：每次写操作后立即 flush 落盘
@@ -24,7 +23,6 @@ class DurableBox<E> implements Box<E> {
 
   /// 等待所有写穿操作完成落盘
   static Future<void> flushPending() async {
-    DebugLog.log('DurableBox', 'flushPending START pending=${_pending.length}');
     while (_pending.isNotEmpty) {
       try {
         await Future.wait(_pending.toList());
@@ -32,7 +30,6 @@ class DurableBox<E> implements Box<E> {
         // 单次写入失败不阻塞退出流程，剩余任务继续等待
       }
     }
-    DebugLog.log('DurableBox', 'flushPending DONE');
   }
 
   bool _flushRequested = false;
@@ -59,19 +56,11 @@ class DurableBox<E> implements Box<E> {
     return future;
   }
 
-  Future<T> _durable<T>(Future<T> write, String op) {
-    DebugLog.log('DurableBox', '${_box.name} $op START');
-    final future = write.then(
-      (value) async {
-        await _requestFlush();
-        DebugLog.log('DurableBox', '${_box.name} $op FLUSHED');
-        return value;
-      },
-      onError: (Object e, StackTrace st) {
-        DebugLog.error('DurableBox', '${_box.name} $op FAILED', e, st);
-        Error.throwWithStackTrace(e, st);
-      },
-    );
+  Future<T> _durable<T>(Future<T> write) {
+    final future = write.then((value) async {
+      await _requestFlush();
+      return value;
+    });
     _track(future);
     return future;
   }
@@ -127,38 +116,34 @@ class DurableBox<E> implements Box<E> {
   bool containsKey(dynamic key) => _box.containsKey(key);
 
   @override
-  Future<void> put(dynamic key, E value) =>
-      _durable(_box.put(key, value), 'put($key)');
+  Future<void> put(dynamic key, E value) => _durable(_box.put(key, value));
 
   @override
-  Future<void> putAt(int index, E value) =>
-      _durable(_box.putAt(index, value), 'putAt($index)');
+  Future<void> putAt(int index, E value) => _durable(_box.putAt(index, value));
 
   @override
   Future<void> putAll(Map<dynamic, E> entries) =>
-      _durable(_box.putAll(entries), 'putAll(${entries.keys.join(',')})');
+      _durable(_box.putAll(entries));
 
   @override
-  Future<int> add(E value) => _durable(_box.add(value), 'add');
+  Future<int> add(E value) => _durable(_box.add(value));
 
   @override
   Future<Iterable<int>> addAll(Iterable<E> values) =>
-      _durable(_box.addAll(values), 'addAll');
+      _durable(_box.addAll(values));
 
   @override
-  Future<void> delete(dynamic key) =>
-      _durable(_box.delete(key), 'delete($key)');
+  Future<void> delete(dynamic key) => _durable(_box.delete(key));
 
   @override
-  Future<void> deleteAt(int index) =>
-      _durable(_box.deleteAt(index), 'deleteAt($index)');
+  Future<void> deleteAt(int index) => _durable(_box.deleteAt(index));
 
   @override
   Future<void> deleteAll(Iterable<dynamic> keys) =>
-      _durable(_box.deleteAll(keys), 'deleteAll(${keys.join(',')})');
+      _durable(_box.deleteAll(keys));
 
   @override
-  Future<int> clear() => _durable(_box.clear(), 'clear');
+  Future<int> clear() => _durable(_box.clear());
 
   @override
   Future<void> flush() => _box.flush();

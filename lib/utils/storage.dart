@@ -8,7 +8,6 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account_adapter.dart';
 import 'package:PiliPlus/utils/accounts/account_type_adapter.dart';
 import 'package:PiliPlus/utils/accounts/cookie_jar_adapter.dart';
-import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/durable_box.dart';
 import 'package:PiliPlus/utils/filter_settings_merge.dart';
 import 'package:PiliPlus/utils/local_field_codec.dart';
@@ -45,7 +44,6 @@ abstract final class GStorage {
   static late final Box<dynamic> localLater;
 
   static Future<void> init() async {
-    DebugLog.log('GStorage', 'init START');
     Hive.init(path.join(appSupportDirPath, 'hive'));
     regAdapter();
 
@@ -127,10 +125,6 @@ abstract final class GStorage {
     } else {
       reply = null;
     }
-    DebugLog.log(
-      'GStorage',
-      'init DONE enableDebugLog=${Pref.enableDebugLog}',
-    );
   }
 
   static String exportAllSettings() {
@@ -195,16 +189,11 @@ abstract final class GStorage {
   }
 
   /// 等待所有写入 flush 落盘
-  static Future<void> flush() async {
-    DebugLog.log('GStorage', 'flush START');
-    await DurableBox.flushPending();
-    DebugLog.log('GStorage', 'flush DONE');
-  }
+  static Future<void> flush() => DurableBox.flushPending();
 
   static Future<List<void>> compact() async {
-    DebugLog.log('GStorage', 'compact START');
     await flush();
-    final result = await Future.wait([
+    return Future.wait([
       userInfo.compact(),
       historyWord.compact(),
       localCache.compact(),
@@ -219,14 +208,11 @@ abstract final class GStorage {
       localHistory.compact(),
       localLater.compact(),
     ]);
-    DebugLog.log('GStorage', 'compact DONE');
-    return result;
   }
 
   static Future<List<void>> close() async {
-    DebugLog.log('GStorage', 'close START');
     await flush();
-    final result = await Future.wait([
+    return Future.wait([
       userInfo.close(),
       historyWord.close(),
       localCache.close(),
@@ -241,8 +227,6 @@ abstract final class GStorage {
       localHistory.close(),
       localLater.close(),
     ]);
-    DebugLog.log('GStorage', 'close DONE');
-    return result;
   }
 
   static Future<List<void>> clear() async {

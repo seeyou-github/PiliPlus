@@ -20,7 +20,6 @@ import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
-import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/extension/core_palettes_ext.dart';
@@ -133,12 +132,6 @@ void main() async {
   ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
   // 预加载本地关注 / 本地收藏，保证「我的」页计数正确
   LocalLibrary.ensureLoaded();
-  DebugLog.log(
-    'App',
-    'startup LocalLibrary loaded enableDebugLog=${Pref.enableDebugLog} '
-        'guest=${LocalLibrary.isGuest} followCount=${LocalLibrary.followCount.value} '
-        'favCount=${LocalLibrary.favCount.value}',
-  );
   // 预加载本地观看记录 / 稍后再看，保证未登录时入口计数与「再看」按钮状态正确
   LocalHistory.ensureLoaded();
   LocalLater.ensureLoaded();

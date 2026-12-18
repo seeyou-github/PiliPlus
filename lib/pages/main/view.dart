@@ -14,7 +14,6 @@ import 'package:PiliPlus/pages/main/widgets/desktop_side_bar.dart';
 import 'package:PiliPlus/pages/webdav/widgets/webdav_status_bar.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
-import 'package:PiliPlus/utils/debug_log.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -130,12 +129,7 @@ class _MainAppState extends PopScopeState<MainApp>
         state == AppLifecycleState.detached) {
       // 切后台 / 退出前等待本地关注 / 收藏写入落盘，
       // 避免取关后立刻划掉应用导致异步写入被截断
-      DebugLog.log('Lifecycle', 'state=$state -> LocalLibrary.flush START');
-      unawaited(
-        LocalLibrary.flush().whenComplete(
-          () => DebugLog.log('Lifecycle', 'state=$state -> flush DONE'),
-        ),
-      );
+      unawaited(LocalLibrary.flush());
     }
   }
 
@@ -151,12 +145,9 @@ class _MainAppState extends PopScopeState<MainApp>
     removeObserverMobile(this);
     PiliScheme.listener?.cancel();
     // 先等本地关注 / 收藏写入落盘，再关闭 Hive
-    DebugLog.log('Lifecycle', 'MainApp dispose -> LocalLibrary.flush START');
     unawaited(
       LocalLibrary.flush().whenComplete(() async {
-        DebugLog.log('Lifecycle', 'MainApp dispose -> flush DONE, close storage');
         await GStorage.close();
-        DebugLog.log('Lifecycle', 'MainApp dispose -> GStorage.close DONE');
       }),
     );
     super.dispose();
