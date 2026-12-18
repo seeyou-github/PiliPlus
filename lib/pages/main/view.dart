@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:PiliPlus/common/style.dart';
@@ -16,6 +17,7 @@ import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/local_library.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -122,6 +124,12 @@ class _MainAppState extends PopScopeState<MainApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refreshBadges();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      // 切后台 / 退出前等待本地关注 / 收藏写入落盘，
+      // 避免取关后立刻划掉应用导致异步写入被截断
+      unawaited(LocalLibrary.flush());
     }
   }
 
@@ -136,7 +144,12 @@ class _MainAppState extends PopScopeState<MainApp>
     }
     removeObserverMobile(this);
     PiliScheme.listener?.cancel();
-    GStorage.close();
+    // 先等本地关注 / 收藏写入落盘，再关闭 Hive
+    unawaited(
+      LocalLibrary.flush().whenComplete(() async {
+        await GStorage.close();
+      }),
+    );
     super.dispose();
   }
 

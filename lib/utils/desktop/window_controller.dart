@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/local_library.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -148,6 +149,8 @@ class WindowController {
   }
 
   Future<void> onClose() async {
+    // 等待本地关注 / 收藏的写入落盘，避免刚取关就关闭窗口时写入被截断
+    await LocalLibrary.flush();
     await GStorage.compact();
     await GStorage.close();
     TrayController.instance.dispose();
